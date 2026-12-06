@@ -4,10 +4,12 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.astar.reina.domain.model.AppSettings
+import com.astar.reina.domain.model.MascotLevel
 import com.astar.reina.domain.model.ProviderId
 import com.astar.reina.domain.model.SearchEngine
 import com.astar.reina.domain.model.ThemeId
@@ -32,6 +34,8 @@ class SettingsRepository(context: Context) {
             azureRegion = prefs[AZURE_REGION].orEmpty(),
             adBlock = prefs[AD_BLOCK] ?: true,
             adBlockExempt = prefs[AD_BLOCK_EXEMPT].orEmpty(),
+            mascotLevel = prefs[MASCOT_LEVEL].toEnum(MascotLevel.PLAYFUL),
+            mascotHome = (prefs[MASCOT_HOME] ?: AppSettings.DEFAULT_MASCOT_HOME).coerceIn(0f, 1f),
         )
     }
 
@@ -45,6 +49,8 @@ class SettingsRepository(context: Context) {
     suspend fun setAzureRegion(region: String) = set(AZURE_REGION, region.trim().lowercase())
 
     suspend fun setAdBlock(enabled: Boolean) = set(AD_BLOCK, enabled)
+    suspend fun setMascotLevel(level: MascotLevel) = set(MASCOT_LEVEL, level.name)
+    suspend fun setMascotHome(fraction: Float) = set(MASCOT_HOME, fraction.coerceIn(0f, 1f))
 
     /** Sitios (dominio registrable) donde no se bloquean anuncios ni redirecciones. */
     suspend fun setAdBlockExempt(site: String, exempt: Boolean) {
@@ -72,5 +78,7 @@ class SettingsRepository(context: Context) {
         val AZURE_REGION = stringPreferencesKey("azure_region")
         val AD_BLOCK = booleanPreferencesKey("ad_block")
         val AD_BLOCK_EXEMPT = stringSetPreferencesKey("ad_block_exempt")
+        val MASCOT_LEVEL = stringPreferencesKey("mascot_level")
+        val MASCOT_HOME = floatPreferencesKey("mascot_home")
     }
 }

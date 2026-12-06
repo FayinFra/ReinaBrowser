@@ -105,8 +105,10 @@ com.astar.reina   (applicationId y namespace)
 │                    GoogleV2Provider
 ├── ui/
 │   ├── browser/     BrowserScreen, BrowserViewModel (pestañas), WebViewPool, TabSwitcher,
-│   │                TabRules, CosmeticFilter, BottomPanel
+│   │                GroupDialogs, TabRules, TabGroupRules, GroupColors, CosmeticFilter, BottomPanel
 │   ├── home/, bookmarks/, history/, settings/, about/, image/
+│   ├── mascot/      MascotBrain (comportamiento, lógica pura), MascotOverlay (Compose),
+│   │                PagePusher (empuja la página y la devuelve)
 │   ├── quick/       QuickTranslateActivity translúcida (PROCESS_TEXT / SEND)
 │   └── components/, theme/
 └── assets/
@@ -127,7 +129,8 @@ com.astar.reina   (applicationId y namespace)
 
 ### Orden obligatorio de `TranslateTextUseCase`
 1. Normalizar: trim, espacios y saltos de línea.
-2. Detectar el idioma con Language ID. Si el origen es igual al destino, devolver el texto tal cual. En textos cortos se usa el idioma de la página, porque Language ID falla con ellos.
+2. Detectar el idioma con Language ID. Si el origen es igual al destino, devolver el texto tal cual. En textos cortos se usa el idioma de la página, porque Language ID falla con ellos. Si detecta una lengua hermana del idioma de la página (gallego en una página en español, catalán/español, etc.; pares en `SimilarLanguages`), manda el de la página.
+   - El idioma de la página sigue la misma regla: la detección sobre la muestra manda, salvo entre lenguas hermanas del `lang` declarado (caso real: Google en español detectado como gallego pedía el modelo de gallego).
 3. Buscar en la caché de Room por `hash(normalizedText + targetLang)`. Cada entrada guarda qué motor la produjo, y en modo nube un resultado local no cuenta como acierto.
 4. Traducir:
    - en modo local, con ML Kit;
@@ -201,7 +204,14 @@ Reglas:
 - `BrowserViewModel` maneja una `BrowserTab` por pestaña, con su estado, su puente de traducción y su sitio.
 - Las WebViews viven en `WebViewPool`, con un máximo de 6 vivas (LRU). Las demás se hibernan con `saveState`, que conserva el historial, y se recrean al volver a ellas.
 - `ImageTranslationQueue` es compartida, con generaciones por pestaña y prioridad a la activa.
-- Las pestañas (URL y título) se guardan en DataStore `tabs` (`TabStore`). Las miniaturas no se guardan.
+- Las pestañas (URL, título y grupo) y los grupos se guardan en DataStore `tabs` (`TabStore`). Las miniaturas no se guardan.
+- **Grupos** (`TabGroupRules`, lógica pura):
+  - nombre libre del usuario (sin vacíos ni duplicados, máximo 30 caracteres); una pestaña está en un grupo como máximo;
+  - color por grupo (`GroupColors`, lógica pura): 6 pastel predefinidos (los del tema más un rosa; por defecto el primero libre) o uno personalizado con un selector propio en `Canvas` (saturación/brillo, tono y hexadecimal); el texto sobre el color se elige por contraste WCAG; se edita con «Editar grupo»;
+  - las pestañas de un grupo se mantienen contiguas en el orden global;
+  - eliminar un grupo no cierra sus pestañas: pasan a «Sin grupo»; un grupo sin pestañas desaparece solo;
+  - un enlace abierto en pestaña nueva hereda el grupo de su origen; «Nueva pestaña» desde el selector con un grupo filtrado entra en él; el «+» de la barra y los enlaces de otras apps no tienen grupo;
+  - en el selector, chips de filtro (Todas · Sin grupo · grupos) que siempre arrancan en «Todas»; pulsación larga en una tarjeta para añadir, mover o quitar.
 - Botones:
   - «+» abre una pestaña nueva;
   - el contador abre el selector, en cuadrícula, con «Cerrar todas».
@@ -209,6 +219,23 @@ Reglas:
 - `target=_blank` y `window.open`: abren una pestaña nueva solo tras un toque y si `NavigationGuard` lo permite; si no, aviso «Ventana emergente bloqueada · Abrir».
 - Pulsación larga en un enlace: abrir en una pestaña nueva en segundo plano (aviso «Ver»), copiar o compartir.
 - «Atrás» sin historial en una pestaña abierta por otra la cierra y vuelve a la de origen.
+
+### Mascota
+- Una osita sobre la barra inferior, dentro del área de la página (`MascotOverlay` en `BrowserScreen`). No flota sobre otras apps: eso pediría `SYSTEM_ALERT_WINDOW`.
+- Solo captura los toques sobre su cuerpo; el resto llega a la WebView. Lo que queda por debajo del «suelo» se recorta, y así se asoma desde detrás de la barra.
+- **Comportamiento en `MascotBrain`** (lógica pura, reloj y `Random` inyectados). Prioridad: agarrada → escondida por scroll → pasos en cola (reacciones, paseos, travesuras) → dormida → lupa → reposo.
+- **Eventos:** scroll de la WebView visible (`WebViewPool.onScrolled`), bloqueos (`BrowserViewModel.mascotBlocked`), favorito guardado (`mascotBookmarked`; espera a que se cierre el aviso, que la taparía), traducción en curso (carga de la página, imágenes en cola, «Mejorar»).
+- **Niveles** (`MascotLevel` en ajustes): Desactivada (ni se compone), Tranquila (solo reacciona), Juguetona (travesura cada ~5 min, máx. 6 por sesión), Traviesa (~2 min, máx. 15, más variedad). Siempre se esconde al desplazar la página.
+- **Reacciones:** saludo al tocarla, enojo con 5 toques rápidos, sorpresa al bloquear algo, lupa al traducir, cobija antes de dormirse, y foto al guardar un favorito (1 de cada 2 veces, como mucho cada 2 min).
+- **Travesuras** (Juguetona y Traviesa): paseo, escondite, contador de pestañas (Traviesa, 8 o más), helado y «leer contigo».
+  - **Helado:** come ~5 s y 1 de cada 4 veces se le cae. Regla: el helado caído solo se muestra justo después de comerlo (si algo se interpone, se omite). Un toque no se lo tira.
+  - **Leer contigo:** de espaldas mira la página (arriba) y luego baja la mirada; 1 de cada 3 veces empuja la página 60 dp, se ríe y la devuelve. Solo con una página cargada que se pueda desplazar, sin teclado ni «Mejorar», sin traducción en curso y si el usuario no la desplazó en los últimos 5 s. Máx. 2 empujones por sesión en Juguetona y 4 en Traviesa.
+  - El empujón lo hace `PagePusher` con el scroll nativo de la WebView (sin JS) y recuerda la WebView y la posición: un toque, agarrarla, bajar de nivel o desactivarla devuelven la página. Si el usuario la desplaza, la página es suya y no se devuelve. Su propio scroll no la hace esconderse.
+- El reloj corre solo con la Activity en primer plano: por fotograma mientras camina, cuatro veces por segundo si está quieta. Sin animaciones continuas.
+- **Recursos** en `res/drawable-nodpi/mascot_*.webp`: 15 estados a 384 px de alto de pie (96 dp en pantalla) y la tira de caminar (18 fotogramas de 166×252). El fotograma se elige por la distancia caminada (0,875 dp por fotograma, medido en el video) para que los pies no patinen.
+- El rincón se guarda como fracción del ancho (`mascotHome`).
+- Los WebP se regeneran con `tools/mascot_assets.py <carpeta>` (Pillow, numpy y ffmpeg); no se editan a mano. Si cambia la altura de exportación o la velocidad medida, se actualizan `STATE_PX_PER_DP` y `WALK_DP_PER_FRAME` en `MascotOverlay`.
+  - La app dibuja cada estado centrado en la posición de la osita: los dibujos asimétricos (cobija, helado caído) se centran en la corona (`CENTER_ON_HEAD`) y el helado caído se corta a la altura de los pies (`FEET_BASE`), para que no salte al cambiar de dibujo.
 
 ## Decisiones de producto
 
@@ -245,6 +272,8 @@ El trabajo se organizó en fases. Cada una se cerró con:
 | 4. Nube | Ajustes, `SecretStore`, MyMemory/Azure/Google v2, `QuotaGuard`, «Mejorar traducción» | 83 | Hecha |
 | 5. Bloqueo | Lista oisd, bloqueo de subrecursos, CSS cosmético, `NavigationGuard`, aviso para otras apps, excepciones por sitio | 101 | Hecha |
 | 6. Pestañas | `WebViewPool` con hibernación, cola compartida, selector, persistencia, menú de enlace | 106 | Hecha |
+| 7. Grupos de pestañas | Grupos con nombre y color, filtro por chips, selección múltiple, herencia, persistencia; corrección de lenguas hermanas en la detección | 123 | Hecha |
+| 8. Mascota | 15 estados y caminar, arrastre, menú, sueño con cobija, travesuras por nivel (helado, leer contigo y empujar la página), foto al guardar favorito, ajustes | 155 | Hecha |
 
 ### Pruebas por fase
 
@@ -307,7 +336,26 @@ El trabajo se organizó en fases. Cada una se cerró con:
   - traducción en una pestaña restaurada;
   - «Cerrar todas».
 
-**Pendiente general:** probar en sitios reales de webtoons.
+**Fase 7**
+- **Unitarias:**
+  - `TabGroupRulesTest`: nombres válidos, contigüidad al crear, añadir, mover y quitar; eliminar un grupo conserva sus pestañas; grupo vacío eliminado y filtro de vuelta a «Todas».
+  - `GroupColorsTest`: paleta, primer color libre, hexadecimal, HSV de ida y vuelta y contraste del texto.
+  - `SimilarLanguagesTest` y un caso nuevo en `TranslateTextUseCaseTest`: gallego detectado en una página en español.
+- **Manuales (emulador API 37):**
+  - crear (selección múltiple y desde la pulsación larga), nombre duplicado rechazado, renombrar, añadir pestañas, quitar una, eliminar el grupo conservando sus pestañas;
+  - grupo que desaparece al cerrar su última pestaña, con el filtro de vuelta a «Todas»;
+  - herencia al abrir un enlace en segundo plano; el «+» de la barra crea la pestaña sin grupo;
+  - restauración tras forzar el cierre;
+  - colores: paleta, selector personalizado (arrastre y hexadecimal), texto blanco sobre color oscuro, edición y restauración; los grupos guardados sin color reciben uno de la paleta.
+- **Manuales (dispositivo físico, Android 15, 720×1600):** todo lo anterior.
+
+**Fase 8**
+- **Unitarias:** `MascotBrainTest`: estados y prioridades, sueño y despertar gruñón, enfado por toques rápidos, arrastre y rincón, protesta en el centro, velocidad, frecuencia y límite de travesuras por nivel, escondite, contador de pestañas, siesta y bajar de nivel.
+- **Manuales (emulador API 37):** saludo, asomarse al desplazar, arrastre con sorpresa y caída, mantener y mover sin abrir el menú, menú, desactivar con «Deshacer», enojo y caminata, protesta en Traviesa, lupa al cargar, sueño y despertar, rincón conservado tras forzar el cierre, Ajustes.
+- **Unitarias (ampliación):** helado que se cae a veces y solo justo después de comerlo (también si una reacción se interpone), toque que no lo tira; leer contigo con y sin empujón, página devuelta al tocarla, agarrarla o bajar de nivel, scroll propio que no la esconde, scroll del usuario que se queda con la página, sin empujón con traducción en curso ni sin página ni justo después de desplazar, límite de empujones; foto al azar y con espera; cobija antes de dormir.
+- **Manuales (dispositivo físico, Android 15, 720×1600):** todo lo anterior más paseo, escondite y contador en uso real; helado con caída, leer contigo con empujón y página devuelta a su posición exacta, foto al guardar un favorito tras cerrarse el aviso (con intervalos y probabilidades acortados en una compilación temporal).
+
+**Pendiente general:** webtoons reales probados en m.webtoons.com (texto de imágenes traducido); falla un globo cuya primera línea va en negrita: no se une a la segunda («YOU SHOULD / Cabeza a casa»).
 
 ## Firma y distribución
 
@@ -322,3 +370,4 @@ El trabajo se organizó en fases. Cada una se cerró con:
   |---|---|---|
   | 1.0 | 1 | Fases 1–4 |
   | 1.1 | 2 | Bloqueo de anuncios y pestañas |
+  | 1.2 | 3 | Grupos de pestañas, corrección de lenguas hermanas y mascota |

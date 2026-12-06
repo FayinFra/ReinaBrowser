@@ -9,6 +9,7 @@ import com.astar.reina.domain.QuotaStatus
 import com.astar.reina.domain.model.AppSettings
 import com.astar.reina.domain.model.CloudError
 import com.astar.reina.domain.model.CloudException
+import com.astar.reina.domain.model.MascotLevel
 import com.astar.reina.domain.model.ProviderId
 import com.astar.reina.domain.model.SearchEngine
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +66,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setAzureRegion(v: String) = viewModelScope.launch { container.settings.setAzureRegion(v) }
 
     fun setAdBlock(v: Boolean) = viewModelScope.launch { container.settings.setAdBlock(v) }
+    fun setMascotLevel(v: MascotLevel) = viewModelScope.launch { container.settings.setMascotLevel(v) }
     fun removeExemptSite(site: String) = viewModelScope.launch { container.settings.setAdBlockExempt(site, false) }
 
     fun updateBlocklist() {

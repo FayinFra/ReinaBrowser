@@ -44,12 +44,19 @@ Funciona sin cuentas ni servidores propios. La traducción usa ML Kit: es gratui
 - Pestañas múltiples:
   - selector en cuadrícula con miniaturas;
   - hibernación automática (máximo 6 WebViews vivas);
+  - grupos con nombre y color propios (Lectura, Recetas…) para filtrar el selector;
   - restauración al volver a abrir la app.
 - Bloqueo de anuncios con la lista [oisd small](https://oisd.nl/):
   - CSS que oculta los huecos de anuncios;
   - bloqueo de redirecciones no autorizadas;
   - aviso antes de abrir Play Store u otra app.
 - Favoritos, «Continuar leyendo» (retoma la posición de lectura) e historial de traducciones manuales.
+
+**Mascota**
+- Una osita que vive sobre la barra inferior: busca con la lupa mientras se traduce, saluda, se tapa con la cobija y se duerme, se asoma tras la barra mientras lees, se sorprende cuando se bloquea un anuncio y a veces le saca una foto a la página cuando la guardas en favoritos.
+- De vez en cuando hace alguna travesura pequeña: pasea, juega al escondite, come helado (que a veces se le cae) o lee contigo; alguna vez empuja la página un poquito, se ríe y la devuelve a su sitio.
+- Se puede arrastrar a cualquier sitio; al soltarla cae al suelo y recuerda su rincón.
+- Cuatro niveles en Ajustes: Desactivada, Tranquila, Juguetona (por defecto) y Traviesa. Pulsación larga sobre ella para dormirla una hora o desactivarla (con «Deshacer»).
 
 **Integración con Android**
 - Puede ser el navegador predeterminado y abrir enlaces compartidos desde otras apps.
@@ -108,6 +115,16 @@ Para generar el APK:
 
 Sin `keystore.properties`, el build de release se genera sin firmar.
 
+### Regenerar los dibujos de la mascota
+
+Los WebP de `app/src/main/res/drawable-nodpi/mascot_*.webp` salen de los dibujos originales (PNG con fondo blanco) y de un video de la osita caminando:
+
+```bash
+python3 tools/mascot_assets.py <carpeta_con_los_originales>
+```
+
+El script quita el fondo, escala los estados a la misma altura y extrae un ciclo de 18 pasos del video. Necesita Python 3 con Pillow y numpy, y `ffmpeg`. Los nombres de archivo esperados están al principio del script. Imprime la velocidad medida de la caminata: si cambia, hay que actualizar `WALK_DP_PER_FRAME` en `MascotOverlay`.
+
 ### Personalizar «Acerca de»
 
 Los textos de la pantalla «Acerca de» salen de `app/src/generic/res/values/about.xml`. Para tener una versión propia (una dedicatoria o una foto) sin publicarla:
@@ -149,7 +166,7 @@ com.astar.reina
 │   ├── webbridge/   Puente WebView ↔ Kotlin (WebMessageListener) y cola de imágenes
 │   └── provider/    ML Kit, MyMemory, Azure, Google v2
 ├── ui/          Compose: browser (pestañas, WebViewPool), home, bookmarks, history,
-│                settings, quick (traducción rápida translúcida), components, theme
+│                settings, quick (traducción rápida translúcida), mascot, components, theme
 └── assets/
     ├── translator.js       Recorrido del DOM, observers, sustitución de texto e imágenes
     └── adblock/            Lista oisd small incluida en el APK
@@ -215,6 +232,8 @@ El proyecto se construyó por fases. Cada fase entregó funcionalidad usable, pr
 | 4 | Proveedores en la nube y cuotas | 24 | 83 |
 | 5 | Bloqueo de anuncios y redirecciones | 18 | 101 |
 | 6 | Pestañas múltiples | 5 | 106 |
+| 7 | Grupos de pestañas (y corrección de lenguas hermanas en la detección) | 17 | 123 |
+| 8 | Mascota interactiva | 32 | 155 |
 
 ### Fase 1 — Núcleo
 
@@ -349,9 +368,51 @@ Incluye:
 - traducción en una pestaña restaurada;
 - «Cerrar todas».
 
+### Fase 7 — Grupos de pestañas
+
+Incluye:
+- grupos con el nombre que elija el usuario; cada pestaña está en un grupo como máximo;
+- color por grupo: 6 pastel predefinidos o uno personalizado (selector de tono, saturación y brillo, o hexadecimal); el texto del chip se adapta al contraste;
+- chips en el selector para filtrar: Todas · Sin grupo · cada grupo;
+- crear un grupo eligiendo varias pestañas, añadir más, quitar una, renombrar y eliminar el grupo (sus pestañas no se cierran: pasan a «Sin grupo»);
+- un grupo que se queda sin pestañas desaparece solo;
+- los enlaces abiertos en pestaña nueva heredan el grupo de su origen; «Nueva pestaña» con un grupo filtrado la crea dentro de él;
+- persistencia de los grupos junto a las pestañas.
+
+**Pruebas unitarias:**
+
+| Clase de prueba | Qué cubre |
+|---|---|
+| `TabGroupRulesTest` | Validación de nombres; grupos contiguos al crear, añadir, mover y quitar; eliminar un grupo conserva sus pestañas; grupos vacíos y filtro de vuelta a «Todas» |
+| `GroupColorsTest` | Paleta pastel, primer color libre, hexadecimal, HSV de ida y vuelta, contraste del texto |
+| `SimilarLanguagesTest` | Entre lenguas hermanas (es/gl, ca/es…) manda el idioma declarado por la página; en otros desacuerdos, la detección |
+
+**Pruebas manuales (emulador y dispositivo físico):** crear, renombrar, añadir, quitar y eliminar; colores de la paleta y personalizados; nombre duplicado rechazado; grupo que se vacía; herencia al abrir un enlace en segundo plano; restauración tras forzar el cierre.
+
+### Fase 8 — Mascota interactiva
+
+Incluye:
+- 15 estados dibujados (reposo, saludo, lupa, asomándose, dormida, despertando, sorpresa, enojada, carcajadas, cámara, cobija, helado, helado caído y de espaldas mirando arriba y abajo) y un ciclo de caminar de 18 fotogramas sacado de un video; el avance por pantalla está sincronizado con los pasos para que no patine;
+- recursos en WebP con transparencia (~580 KB en total), recortados del fondo blanco original;
+- reacciones ligadas a la app: lupa mientras carga o se traducen imágenes, sorpresa al bloquear anuncios o ventanas emergentes, asomada tras la barra mientras se desplaza la página;
+- toque (saluda; 5 toques seguidos la enojan), arrastre con caída y rebote, pulsación larga con menú (dormir 1 hora, nivel de travesuras, desactivar);
+- sueño tras 90 s sin actividad, con despertar gruñón (un toque se frota los ojos y vuelve a dormirse; dos la despiertan);
+- travesuras según el nivel: pasear, escondite (tócala para encontrarla), volver a su rincón si la dejas en el centro, protestar junto al contador cuando hay muchas pestañas, comer helado (a veces se le cae, y solo justo después de comerlo) y leer contigo; con tiempos de espera y un límite por sesión;
+- «leer contigo»: de espaldas mira la página y baja la mirada; alguna vez la empuja un poco, se ríe y la devuelve a su sitio. Nunca mientras desplazas o se traduce algo, con un máximo de empujones por sesión; si la tocas, se gira y la página vuelve; si la desplazas tú, se queda donde la pusiste;
+- foto al guardar un favorito (al azar, y después de que se cierre el aviso);
+- sin permisos nuevos: vive dentro de la app, no flota sobre otras.
+
+**Pruebas unitarias:**
+
+| Clase de prueba | Qué cubre |
+|---|---|
+| `MascotBrainTest` | Estados y prioridades; saludo, lupa, escondite por scroll; cobija, sueño y despertar gruñón; enfado por toques rápidos (y no por lentos); arrastre y nuevo rincón; protesta en el centro (Traviesa); velocidad de la caminata; frecuencia y límite de travesuras por nivel; escondite; contador de pestañas; siesta de 1 hora; bajar de nivel cancela la travesura; helado (caída al azar, solo tras comerlo, el toque no lo tira); leer contigo (empujón y devolución, toque, agarre, scroll propio y del usuario, sin empujón al traducir ni sin página, límite por sesión); foto al guardar un favorito |
+
+**Pruebas manuales (emulador y dispositivo físico):** saludo, asomarse al desplazar, arrastre en el aire con sorpresa y caída, mantener pulsada y mover (agarra sin abrir el menú), menú, desactivar y «Deshacer», enojo y alejarse caminando, protesta en el centro en Traviesa, lupa mientras carga, sueño y despertar, posición conservada tras forzar el cierre, sección de Ajustes; en el dispositivo, además, paseo, escondite y contador en uso real, helado con caída, leer contigo con la página devuelta a su posición exacta y foto al guardar un favorito.
+
 ### Pendiente de validar
 
-- Sitios reales de webtoons y sitios con anuncios agresivos.
+- Sitios con anuncios agresivos. En webtoons reales (m.webtoons.com) el texto de las imágenes se traduce; queda por corregir un globo cuya primera línea va en negrita y no se une a la segunda.
 - Inicios de sesión OAuth con el bloqueo activo.
 - Azure y Google con claves reales.
 

@@ -68,6 +68,14 @@ enum class SearchEngine(val label: String, val queryTemplate: String) {
 
 enum class ThemeId(val label: String) { CIELO("Cielo"), MENTA("Menta"), LAVANDA("Lavanda"), DURAZNO("Durazno") }
 
+/** Cuánto se mueve y hace travesuras la mascota; [OFF] la quita de la pantalla. */
+enum class MascotLevel(val label: String, val description: String) {
+    OFF("Desactivada", "No aparece."),
+    CALM("Tranquila", "Solo reacciona: busca con la lupa al traducir, saluda y se duerme. No se mueve sola."),
+    PLAYFUL("Juguetona", "De vez en cuando pasea, juega al escondite, come helado o lee contigo."),
+    NAUGHTY("Traviesa", "Más travesuras y más seguidas: se enoja, vuelve a su rincón y protesta si hay muchas pestañas."),
+}
+
 data class AppSettings(
     val theme: ThemeId = ThemeId.CIELO,
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,
@@ -83,7 +91,14 @@ data class AppSettings(
     val adBlock: Boolean = true,
     /** Sitios donde el usuario desactivó el bloqueo. */
     val adBlockExempt: Set<String> = emptySet(),
-)
+    val mascotLevel: MascotLevel = MascotLevel.PLAYFUL,
+    /** Rincón de la mascota, como fracción del ancho (0 = izquierda, 1 = derecha). */
+    val mascotHome: Float = DEFAULT_MASCOT_HOME,
+) {
+    companion object {
+        const val DEFAULT_MASCOT_HOME = 0.85f
+    }
+}
 
 data class HistoryItem(
     val id: Long,

@@ -63,6 +63,7 @@ import com.astar.reina.data.settings.Secret
 import com.astar.reina.domain.QuotaPeriod
 import com.astar.reina.domain.QuotaStatus
 import com.astar.reina.domain.model.AppSettings
+import com.astar.reina.domain.model.MascotLevel
 import com.astar.reina.domain.model.ProviderId
 import com.astar.reina.domain.model.SearchEngine
 import com.astar.reina.ui.about.AboutActivity
@@ -118,6 +119,26 @@ private fun SettingsScreen(vm: SettingsViewModel, s: AppSettings, onClose: () ->
                 }
                 SwitchRow("Traducir automáticamente", "Las páginas se abren ya traducidas.", s.autoTranslate, vm::setAutoTranslate)
                 SwitchRow("Traducir imágenes", "Lee y traduce el texto dentro de las imágenes.", s.translateImages, vm::setTranslateImages)
+            }
+
+            Section("Mascota") {
+                Text(
+                    "Nivel de travesuras. Siempre se esconde mientras lees, y con una pulsación larga sobre ella puedes dormirla o desactivarla.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.muted,
+                )
+                MascotLevel.entries.forEach { level ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.setMascotLevel(level) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = level == s.mascotLevel, onClick = { vm.setMascotLevel(level) })
+                        Column(Modifier.weight(1f)) {
+                            Text(level.label, style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+                            Text(level.description, style = MaterialTheme.typography.bodySmall, color = colors.muted)
+                        }
+                    }
+                }
             }
 
             AdBlockSection(vm, s)

@@ -21,3 +21,5 @@ keystore.properties
 # Contenido personal (versión propia de «Acerca de» y fotos): fuera del repositorio público
 /app/src/personal/
 /Inspiracion/Nosotros.jpeg
+# Python
+__pycache__/

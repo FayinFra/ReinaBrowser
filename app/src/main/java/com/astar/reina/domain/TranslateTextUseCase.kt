@@ -120,7 +120,8 @@ class TranslateTextUseCase(
      * Language ID falla con textos cortos ("Comic panel" → rumano). Reglas:
      * - Todo en hangul → coreano, sin consultar al detector.
      * - Texto corto con pista de idioma de la página (y sin choque de alfabeto) → la pista.
-     * - Resto → detector.
+     * - Resto → detector, salvo que dé una lengua hermana de la pista (gl en una página en
+     *   español): entonces la pista ([SimilarLanguages]).
      */
     private suspend fun detectLanguage(text: String, hint: String?): String? {
         val letters = text.filter { it.isLetter() }
@@ -132,7 +133,8 @@ class TranslateTextUseCase(
             val hintIsHangul = baseHint == "ko"
             if (hintIsHangul == (hangul > 0)) return baseHint
         }
-        return detector.detect(text)
+        val detected = detector.detect(text) ?: return null
+        return if (baseHint != null && SimilarLanguages.areSimilar(detected, baseHint)) baseHint else detected
     }
 
     private suspend fun translateOne(text: String, source: String, target: String, mode: EngineMode): TranslationResult {

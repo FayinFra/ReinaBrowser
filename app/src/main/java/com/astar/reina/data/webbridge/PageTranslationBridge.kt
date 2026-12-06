@@ -8,6 +8,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.astar.reina.domain.LanguageDetector
 import com.astar.reina.domain.Segment
+import com.astar.reina.domain.SimilarLanguages
 import com.astar.reina.domain.TranslateBatchUseCase
 import com.astar.reina.domain.TranslateTextUseCase
 import com.astar.reina.domain.model.CloudError
@@ -152,8 +153,10 @@ class PageTranslationBridge(
         val sample = json.optString("sample").take(MAX_SAMPLE_CHARS)
         scope.launch {
             val detected = if (sample.isBlank()) null else detector.detect(sample)
-            val pageLang = detected?.takeUnless { it.endsWith("-Latn", ignoreCase = true) }
-                ?.let(TranslateTextUseCase::baseLang) ?: htmlLang
+            val usable = detected?.takeUnless { it.endsWith("-Latn", ignoreCase = true) }?.let(TranslateTextUseCase::baseLang)
+            // Entre lenguas hermanas (es/gl, ca/es…) manda el lang declarado: la muestra suele ser
+            // texto corto de interfaz y Language ID las confunde.
+            val pageLang = SimilarLanguages.resolve(usable, htmlLang)
             listener.onPageLanguage(pageLang)
             send(
                 replyProxy,

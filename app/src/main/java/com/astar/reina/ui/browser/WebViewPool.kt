@@ -26,7 +26,13 @@ class WebViewPool(
     private val entries = LinkedHashMap<Long, Entry>(16, 0.75f, true)
     private var activeId: Long? = null
 
+    /** El usuario desplaza la página visible (la mascota se esconde). */
+    var onScrolled: (() -> Unit)? = null
+
     fun peek(tabId: Long): WebView? = entries[tabId]?.webView
+
+    /** WebView de la pestaña visible, si ya existe. */
+    fun activeWebView(): WebView? = activeId?.let(entries::get)?.webView
 
     /** WebView de [tab] (la crea si hace falta, restaurando su historial o cargando su dirección). */
     fun obtain(tab: BrowserTab): WebView {
@@ -126,6 +132,7 @@ class WebViewPool(
         }
         return createBrowserWebView(context, events) { vm.interceptRequest(id, it) }.also { wv ->
             wv.setOnLongClickListener { longPress(wv) }
+            wv.setOnScrollChangeListener { _, _, y, _, oldY -> if (y != oldY && activeId == id) onScrolled?.invoke() }
         }
     }
 

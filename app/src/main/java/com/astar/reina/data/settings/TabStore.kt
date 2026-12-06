@@ -11,37 +11,63 @@ import org.json.JSONObject
 
 private val Context.tabsStore by preferencesDataStore(name = "tabs")
 
-/** Pestaña guardada: dirección y título (vacíos = «Nueva pestaña»). */
-data class SavedTab(val url: String, val title: String)
+/** Pestaña guardada: dirección y título (vacíos = «Nueva pestaña») y su grupo, si tiene. */
+data class SavedTab(val url: String, val title: String, val group: Long? = null)
 
-data class SavedTabs(val tabs: List<SavedTab>, val activeIndex: Int)
+/** Grupo guardado; [color] es ARGB (null en datos anteriores a los colores). */
+data class SavedGroup(val id: Long, val name: String, val color: Int? = null)
 
-/** Pestañas abiertas, para restaurarlas al volver a abrir la app. Solo URL y título. */
+data class SavedTabs(val tabs: List<SavedTab>, val activeIndex: Int, val groups: List<SavedGroup> = emptyList())
+
+/** Pestañas abiertas y sus grupos, para restaurarlos al volver a abrir la app. Solo URL y título. */
 class TabStore(context: Context) {
     private val store = context.applicationContext.tabsStore
 
     suspend fun load(): SavedTabs? = runCatching {
         val prefs = store.data.first()
         val json = prefs[TABS] ?: return null
+        val groups = prefs[GROUPS]?.let { raw ->
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                val o = array.optJSONObject(i) ?: return@mapNotNull null
+                val name = o.optString("name")
+                val color = if (o.has("color")) o.getInt("color") else null
+                if (!o.has("id") || name.isBlank()) null else SavedGroup(o.getLong("id"), name, color)
+            }
+        }.orEmpty()
+        val groupIds = groups.map { it.id }.toSet()
         val array = JSONArray(json)
         val tabs = (0 until array.length()).mapNotNull { i ->
             val o = array.optJSONObject(i) ?: return@mapNotNull null
-            SavedTab(o.optString("url"), o.optString("title"))
+            val group = if (o.has("group")) o.getLong("group").takeIf { it in groupIds } else null
+            SavedTab(o.optString("url"), o.optString("title"), group)
         }
-        if (tabs.isEmpty()) null else SavedTabs(tabs, (prefs[ACTIVE] ?: 0).coerceIn(0, tabs.lastIndex))
+        if (tabs.isEmpty()) null else SavedTabs(tabs, (prefs[ACTIVE] ?: 0).coerceIn(0, tabs.lastIndex), groups)
     }.getOrNull()
 
     suspend fun save(saved: SavedTabs) {
         val array = JSONArray()
-        saved.tabs.forEach { array.put(JSONObject().put("url", it.url).put("title", it.title)) }
+        saved.tabs.forEach { t ->
+            val o = JSONObject().put("url", t.url).put("title", t.title)
+            if (t.group != null) o.put("group", t.group)
+            array.put(o)
+        }
+        val groups = JSONArray()
+        saved.groups.forEach { g ->
+            val o = JSONObject().put("id", g.id).put("name", g.name)
+            if (g.color != null) o.put("color", g.color)
+            groups.put(o)
+        }
         store.edit {
             it[TABS] = array.toString()
             it[ACTIVE] = saved.activeIndex
+            it[GROUPS] = groups.toString()
         }
     }
 
     private companion object {
         val TABS = stringPreferencesKey("tabs")
         val ACTIVE = intPreferencesKey("active")
+        val GROUPS = stringPreferencesKey("groups")
     }
 }

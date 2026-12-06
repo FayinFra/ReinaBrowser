@@ -12,6 +12,7 @@ import com.astar.reina.core.Sites
 import com.astar.reina.core.UrlResolver
 import com.astar.reina.data.adblock.NavigationGuard
 import com.astar.reina.data.provider.ModelManager
+import com.astar.reina.data.settings.SavedGroup
 import com.astar.reina.data.settings.SavedTab
 import com.astar.reina.data.settings.SavedTabs
 import com.astar.reina.data.webbridge.ImageTranslationQueue
@@ -43,6 +44,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import com.astar.reina.domain.model.MascotLevel
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 data class BrowserUiState(
     val showHome: Boolean = true,
@@ -135,6 +140,16 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
     private val _activeTab = MutableStateFlow<BrowserTab?>(null)
     val activeTab: StateFlow<BrowserTab?> = _activeTab.asStateFlow()
 
+    /** Grupos de pestañas, en el orden en que se crearon. */
+    private val _groups = MutableStateFlow<List<TabGroup>>(emptyList())
+    val groups: StateFlow<List<TabGroup>> = _groups.asStateFlow()
+
+    /** Grupo de cada pestaña agrupada (id de pestaña → id de grupo). */
+    private val _groupOf = MutableStateFlow<Map<Long, Long>>(emptyMap())
+    val groupOf: StateFlow<Map<Long, Long>> = _groupOf.asStateFlow()
+
+    private var nextGroupId = 1L
+
     /** Estado de la pestaña activa. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<BrowserUiState> = _activeTab
@@ -210,8 +225,14 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
             _tabs.value = listOf(first)
             setActive(first)
         } else {
-            _tabs.value = restoredTabs
-            setActive(restoredTabs[saved!!.activeIndex.coerceIn(0, restoredTabs.lastIndex)])
+            saved!!
+            _groups.value = saved.groups.mapIndexed { i, g -> TabGroup(g.id, g.name, g.color ?: GroupColors.forIndex(i)) }
+            nextGroupId = (saved.groups.maxOfOrNull { it.id } ?: 0L) + 1
+            val groupOf = buildMap {
+                saved.tabs.forEachIndexed { i, t -> t.group?.let { put(restoredTabs[i].id, it) } }
+            }
+            commitTabs(restoredTabs, groupOf)
+            setActive(restoredTabs[saved.activeIndex.coerceIn(0, restoredTabs.lastIndex)])
         }
         restored = true
         pendingExternal.forEach(::openExternal)
@@ -249,9 +270,14 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
 
     /**
      * Abre una pestaña. Sin [url] muestra la pantalla de inicio. En segundo plano no se crea
-     * su WebView hasta que se elija.
+     * su WebView hasta que se elija. Entra en [group], que por defecto es el de la pestaña que la abrió.
      */
-    fun newTab(url: String? = null, background: Boolean = false, opener: Long? = active?.id): BrowserTab {
+    fun newTab(
+        url: String? = null,
+        background: Boolean = false,
+        opener: Long? = active?.id,
+        group: Long? = opener?.let { _groupOf.value[it] },
+    ): BrowserTab {
         val initial = if (url == null) BrowserUiState() else BrowserUiState(showHome = false, hasPage = true, url = url)
         val tab = createTab(initial, opener)
         val list = _tabs.value
@@ -262,7 +288,8 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
             while (i < list.size && list[i].openerId == opener) i++
             i
         }
-        _tabs.value = list.toMutableList().apply { add(insertAt, tab) }
+        val groupOf = if (group != null && _groups.value.any { it.id == group }) _groupOf.value + (tab.id to group) else _groupOf.value
+        commitTabs(list.toMutableList().apply { add(insertAt, tab) }, groupOf)
         if (url != null) noteUserNavigation()
         if (background) schedulePersist() else setActive(tab)
         return tab
@@ -279,10 +306,10 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         val next = TabRules.nextActive(list.map { it.id }, id, current.id, tab.openerId)
         tab.bridge.detach()
         imageQueue.removeOwner(id)
-        _tabs.value = list - tab
+        commitTabs(list - tab, _groupOf.value - id)
         if (next == null) {
             val fresh = createTab(BrowserUiState(), opener = null)
-            _tabs.value = listOf(fresh)
+            commitTabs(listOf(fresh), emptyMap())
             _activeTab.value = null // la cerrada no necesita miniatura
             setActive(fresh)
         } else if (next != current.id) {
@@ -299,9 +326,59 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
             imageQueue.removeOwner(it.id)
         }
         val fresh = createTab(BrowserUiState(), opener = null)
-        _tabs.value = listOf(fresh)
+        commitTabs(listOf(fresh), emptyMap())
         _activeTab.value = null
         setActive(fresh)
+    }
+
+    // ---------- Grupos de pestañas ----------
+
+    /** Crea el grupo [name] con [tabIds] y devuelve su id; null si el nombre no vale o no hay pestañas. */
+    fun createGroup(name: String, color: Int, tabIds: Collection<Long>): Long? {
+        if (tabIds.none { tab(it) != null } || TabGroupRules.validateName(name, _groups.value) != null) return null
+        val group = TabGroup(nextGroupId++, TabGroupRules.cleanName(name), color)
+        _groups.value = _groups.value + group
+        moveTabs(tabIds, group.id)
+        return group.id
+    }
+
+    /** Cambia el nombre y el color del grupo. False si el nombre no es válido. */
+    fun editGroup(id: Long, name: String, color: Int): Boolean {
+        if (TabGroupRules.validateName(name, _groups.value, except = id) != null) return false
+        _groups.value = _groups.value.map { if (it.id == id) it.copy(name = TabGroupRules.cleanName(name), color = color) else it }
+        schedulePersist()
+        return true
+    }
+
+    fun addToGroup(groupId: Long, tabIds: Collection<Long>) {
+        if (_groups.value.any { it.id == groupId }) moveTabs(tabIds, groupId)
+    }
+
+    fun removeFromGroup(tabIds: Collection<Long>) = moveTabs(tabIds, null)
+
+    /** Elimina el grupo; sus pestañas siguen abiertas, sin grupo. */
+    fun deleteGroup(id: Long) = moveTabs(_groupOf.value.filterValues { it == id }.keys, null)
+
+    private fun moveTabs(tabIds: Collection<Long>, group: Long?) {
+        val list = _tabs.value
+        val result = TabGroupRules.assign(list.map { it.id }, _groupOf.value, tabIds, group)
+        val byId = list.associateBy { it.id }
+        commitTabs(result.order.mapNotNull(byId::get), result.groupOf)
+    }
+
+    /**
+     * Publica la lista de pestañas y su pertenencia a grupos: junta las de cada grupo y quita los
+     * grupos que se quedaron vacíos.
+     */
+    private fun commitTabs(list: List<BrowserTab>, groupOf: Map<Long, Long>) {
+        val ids = list.map { it.id }.toSet()
+        val known = _groups.value.map { it.id }.toSet()
+        val clean = groupOf.filter { (tabId, group) -> tabId in ids && group in known }
+        val byId = list.associateBy { it.id }
+        _groupOf.value = clean
+        _groups.value = TabGroupRules.pruneEmpty(_groups.value, clean)
+        _tabs.value = TabGroupRules.arrange(list.map { it.id }, clean).map(byId::getValue)
+        schedulePersist()
     }
 
     /**
@@ -336,9 +413,11 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
             val saved = SavedTabs(
                 tabs = list.map { t ->
                     val s = t.state.value
-                    if (s.hasPage) SavedTab(s.url, s.title) else SavedTab("", "")
+                    val group = _groupOf.value[t.id]
+                    if (s.hasPage) SavedTab(s.url, s.title, group) else SavedTab("", "", group)
                 },
                 activeIndex = list.indexOf(active).coerceAtLeast(0),
+                groups = _groups.value.map { SavedGroup(it.id, it.name, it.color) },
             )
             runCatching { container.tabStore.save(saved) }
         }
@@ -425,6 +504,33 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         _messages.trySend(UiMessage(text, actionLabel, action))
     }
 
+    /** Aviso de bloqueo: además del mensaje, la mascota se sorprende. */
+    private fun blockedNotice(text: String, actionLabel: String, action: () -> Unit) {
+        _mascotBlocked.tryEmit(Unit)
+        notice(text, actionLabel, action)
+    }
+
+    // ---------- Mascota ----------
+
+    private val _mascotBlocked = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val mascotBlocked: SharedFlow<Unit> = _mascotBlocked.asSharedFlow()
+
+    private val _mascotBookmarked = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Se guardó un favorito desde la barra (a veces la mascota le saca una foto). */
+    val mascotBookmarked: SharedFlow<Unit> = _mascotBookmarked.asSharedFlow()
+
+    fun setMascotLevel(level: MascotLevel) = viewModelScope.launch { container.settings.setMascotLevel(level) }
+
+    fun saveMascotHome(fraction: Float) = viewModelScope.launch { container.settings.setMascotHome(fraction) }
+
+    /** Desde el menú de la mascota, con «Deshacer» por si fue sin querer. */
+    fun disableMascot() {
+        val previous = settings.value.mascotLevel.takeIf { it != MascotLevel.OFF } ?: MascotLevel.PLAYFUL
+        setMascotLevel(MascotLevel.OFF)
+        _messages.trySend(UiMessage("Mascota desactivada. Puedes activarla en Ajustes", "Deshacer") { setMascotLevel(previous) })
+    }
+
     // ---------- Bloqueo de anuncios y redirecciones ----------
 
     /** El usuario abre una dirección desde Reina (barra, favoritos, «Abrir» en un aviso). */
@@ -442,11 +548,11 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         return when (adBlocker.guard.decide(current, url, hasGesture, isRedirect, tappedLink)) {
             NavigationGuard.Verdict.ALLOW -> false
             NavigationGuard.Verdict.BLOCK_AD -> {
-                notice("Anuncio bloqueado ($host)", "Abrir") { openAnyway(tabId, url) }
+                blockedNotice("Anuncio bloqueado ($host)", "Abrir") { openAnyway(tabId, url) }
                 true
             }
             NavigationGuard.Verdict.BLOCK_REDIRECT -> {
-                notice("Redirección bloqueada a $host", "Abrir") { openAnyway(tabId, url) }
+                blockedNotice("Redirección bloqueada a $host", "Abrir") { openAnyway(tabId, url) }
                 true
             }
         }
@@ -463,9 +569,9 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         when (verdict) {
             NavigationGuard.Verdict.ALLOW -> newTab(url, opener = tabId)
             NavigationGuard.Verdict.BLOCK_AD ->
-                notice("Anuncio bloqueado ($host)", "Abrir") { newTab(url, opener = tabId) }
+                blockedNotice("Anuncio bloqueado ($host)", "Abrir") { newTab(url, opener = tabId) }
             NavigationGuard.Verdict.BLOCK_REDIRECT ->
-                notice("Ventana emergente bloqueada ($host)", "Abrir") { newTab(url, opener = tabId) }
+                blockedNotice("Ventana emergente bloqueada ($host)", "Abrir") { newTab(url, opener = tabId) }
         }
     }
 
@@ -647,6 +753,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
                 val icon = tab.lastIcon?.takeIf { it.first == s.url }?.second
                 container.bookmarks.add(s.title.ifBlank { UrlResolver.displayHost(s.url) }, s.url, icon)
                 message("Añadido a favoritos")
+                _mascotBookmarked.tryEmit(Unit)
             }
         }
     }

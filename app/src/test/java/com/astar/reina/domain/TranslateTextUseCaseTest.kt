@@ -87,6 +87,18 @@ class TranslateTextUseCaseTest {
         assertEquals("ro", long.translation.sourceLang)
     }
 
+    @Test fun longTextDetectedAsSisterLanguageUsesPageLanguage() = runTest {
+        val provider = FakeProvider()
+        // Caso real: texto en español detectado como gallego → pedía el modelo de gallego.
+        val useCase = TranslateTextUseCase(FakeDetector(default = "gl"), FakeCache(), provider)
+        val long = "Se muestran resultados de búsqueda para la consulta que escribiste antes."
+        assertEquals(TranslationResult.Skipped(SkipReason.SAME_LANGUAGE), useCase(long, "es", sourceHint = "es"))
+        assertTrue(provider.calls.isEmpty())
+        // Sin pista, o con una pista de otra familia, se respeta la detección.
+        assertEquals("gl", (useCase(long, "es") as TranslationResult.Translated).translation.sourceLang)
+        assertEquals("gl", (useCase(long, "es", sourceHint = "en") as TranslationResult.Translated).translation.sourceLang)
+    }
+
     @Test fun reportsMissingModel() = runTest {
         val provider = FakeProvider(error = ModelNotDownloadedException(setOf("ko")))
         val cache = FakeCache()

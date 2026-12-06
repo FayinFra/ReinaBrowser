@@ -60,7 +60,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.draw.clip
 import com.astar.reina.ui.home.HomeScreen
 import com.astar.reina.ui.theme.LocalReinaColors
+import com.astar.reina.domain.model.MascotLevel
+import com.astar.reina.ui.mascot.MascotActions
+import com.astar.reina.ui.mascot.MascotOverlay
+import com.astar.reina.ui.mascot.PagePusher
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
+import androidx.compose.runtime.snapshotFlow
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrowserScreen(vm: BrowserViewModel) {
     val context = LocalContext.current
@@ -73,8 +88,11 @@ fun BrowserScreen(vm: BrowserViewModel) {
     val downloading by vm.downloadingModels.collectAsStateWithLifecycle()
     val modelPrompt by vm.modelPrompt.collectAsStateWithLifecycle()
     val tabs by vm.tabs.collectAsStateWithLifecycle()
+    val tabGroups by vm.groups.collectAsStateWithLifecycle()
+    val groupOf by vm.groupOf.collectAsStateWithLifecycle()
     val activeTab by vm.activeTab.collectAsStateWithLifecycle()
     val adBlock by vm.adBlock.collectAsStateWithLifecycle()
+    val imeVisible = WindowInsets.isImeVisible
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
@@ -101,6 +119,20 @@ fun BrowserScreen(vm: BrowserViewModel) {
         }
     }
     PoolLifecycle(pool)
+    val scrolls = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
+    val pagePusher = remember(pool) { PagePusher(pool::activeWebView) }
+    // La foto de la mascota espera a que se cierre el aviso «Añadido a favoritos», que la taparía.
+    val mascotBookmarked = remember(vm, snackbar) {
+        vm.mascotBookmarked.onEach {
+            delay(300) // el aviso se muestra un instante después del evento
+            snapshotFlow { snackbar.currentSnackbarData }.first { it == null }
+        }
+    }
+    val density = LocalDensity.current
+    DisposableEffect(pool) {
+        pool.onScrolled = { scrolls.tryEmit(Unit) }
+        onDispose { pool.onScrolled = null }
+    }
     LaunchedEffect(tabs) { pool.retain(tabs.map { it.id }.toSet()) }
     LaunchedEffect(adBlock) { pool.applyCosmetic(adBlock) }
     LaunchedEffect(Unit) { vm.loads.collect { load -> pool.peek(load.tabId)?.loadUrl(load.url) } }
@@ -149,7 +181,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
         onReload = { webView?.reload() },
         onShare = { shareLink(state.url) },
         onBookmark = { if (state.showHome) showBookmarksEditor = true else vm.toggleBookmark() },
-        onNewTab = { vm.newTab() },
+        onNewTab = { vm.newTab(group = null) },
         onShowTabs = {
             tab?.let(pool::captureThumbnail)
             showTabs = true
@@ -204,6 +236,30 @@ fun BrowserScreen(vm: BrowserViewModel) {
                         onModelClick = { vm.requestModels(setOf(it)) },
                     )
                 }
+                if (settings.mascotLevel != MascotLevel.OFF) {
+                    MascotOverlay(
+                        level = settings.mascotLevel,
+                        home = settings.mascotHome,
+                        shown = !showTabs && !imeVisible,
+                        busy = state.improving ||
+                            !state.showHome && state.translateEnabled && (state.progress < 100 || state.imagesBusy > 0),
+                        tabCount = tabs.size,
+                        scrolls = scrolls,
+                        blocked = vm.mascotBlocked,
+                        bookmarked = mascotBookmarked,
+                        actions = MascotActions(
+                            onHomeChange = vm::saveMascotHome,
+                            onDisable = vm::disableMascot,
+                            onOpenSettings = { context.startActivity(Intent(context, SettingsActivity::class.java)) },
+                            canPushPage = {
+                                !state.showHome && state.hasPage && state.progress >= 100 &&
+                                    !state.improveMode && !state.improving && pagePusher.canPush()
+                            },
+                            onPushPage = { dp -> pagePusher.push((dp * density.density).roundToInt()) },
+                            onReturnPage = pagePusher::giveBack,
+                        ),
+                    )
+                }
                 if (!showTabs) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                 if (!state.showHome && (state.improveMode || state.improving)) {
                     ImproveBanner(
@@ -231,11 +287,20 @@ fun BrowserScreen(vm: BrowserViewModel) {
             TabSwitcher(
                 tabs = tabs,
                 activeId = tab?.id,
+                groups = tabGroups,
+                groupOf = groupOf,
                 onSelect = { vm.selectTab(it); showTabs = false },
                 onClose = vm::closeTab,
-                onNewTab = { vm.newTab(); showTabs = false },
+                onNewTab = { group -> vm.newTab(group = group); showTabs = false },
                 onCloseAll = { vm.closeAllTabs(); showTabs = false },
                 onDismiss = { showTabs = false },
+                groupActions = TabGroupActions(
+                    create = vm::createGroup,
+                    edit = vm::editGroup,
+                    add = vm::addToGroup,
+                    remove = { vm.removeFromGroup(listOf(it)) },
+                    delete = vm::deleteGroup,
+                ),
             )
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp))
         }
