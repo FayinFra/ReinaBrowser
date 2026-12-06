@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Textos genéricos de «Acerca de». Para una versión propia, crea app/src/personal/res con los
+  mismos recursos (y drawable-nodpi/about_photo.webp si about_has_photo es true): Gradle la usa
+  en lugar de esta. app/src/personal está en .gitignore.
+-->
+<resources>
+    <string name="about_settings_subtitle">Por qué existe Reina</string>
+    <string name="about_title">Por qué existe Reina</string>
+    <string-array name="about_paragraphs">
+        <item>Reina nació para que ningún idioma se interponga entre las personas y lo que les gusta: webtoons, recetas, patrones, tablas de medidas y todo lo que despierte su curiosidad.</item>
+        <item>Traduce el texto de las páginas y también el que está dentro de las imágenes, directamente en tu teléfono, sin cuentas ni servidores propios.</item>
+        <item>Es un proyecto de código abierto: si te resulta útil, adáptalo, mejóralo y compártelo.</item>
+    </string-array>
+    <string name="about_closing">Hecha con cariño,</string>
+    <string name="about_signature">por quienes contribuyen a Reina</string>
+    <bool name="about_has_photo">false</bool>
+    <string name="about_photo_description"></string>
+</resources>

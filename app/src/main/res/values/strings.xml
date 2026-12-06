@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Reina</string>
+    <string name="process_text_label">Traducir con Reina</string>
+</resources>

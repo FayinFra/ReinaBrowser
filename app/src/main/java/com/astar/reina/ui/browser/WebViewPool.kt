@@ -1,0 +1,162 @@
+package com.astar.reina.ui.browser
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.ViewGroup
+import android.webkit.WebView
+
+/**
+ * WebViews de las pestañas. Vive en la UI (las WebViews tienen el Context de la Activity).
+ * Como mucho [TabRules.MAX_LIVE_WEBVIEWS] vivas: las usadas hace más tiempo se hibernan
+ * (historial guardado en la pestaña, la WebView se destruye) y se recrean al volver a ellas.
+ */
+class WebViewPool(
+    private val context: Context,
+    private val vm: BrowserViewModel,
+    /** Pulsación larga sobre un enlace (dirección del enlace). */
+    private val onLinkLongPress: (String) -> Unit,
+) {
+    private class Entry(val tab: BrowserTab, val webView: WebView, val cosmetic: CosmeticFilter)
+
+    /** En orden de uso: el primero es el menos reciente. */
+    private val entries = LinkedHashMap<Long, Entry>(16, 0.75f, true)
+    private var activeId: Long? = null
+
+    fun peek(tabId: Long): WebView? = entries[tabId]?.webView
+
+    /** WebView de [tab] (la crea si hace falta, restaurando su historial o cargando su dirección). */
+    fun obtain(tab: BrowserTab): WebView {
+        entries[tab.id]?.let { return it.webView }
+        val webView = create(tab)
+        val cosmetic = CosmeticFilter(webView).also { it.apply(vm.adBlock.value) }
+        entries[tab.id] = Entry(tab, webView, cosmetic)
+        vm.attach(tab, webView)
+        val saved = tab.savedWebState
+        tab.savedWebState = null
+        val s = tab.state.value
+        if (saved == null || webView.restoreState(saved) == null) {
+            if (s.hasPage && s.url.isNotBlank()) webView.loadUrl(s.url)
+        }
+        TabRules.toEvict(entries.keys.toList(), keep = tab.id).forEach(::hibernate)
+        return webView
+    }
+
+    /** La pestaña visible: solo ella queda activa; las demás WebViews vivas se pausan. */
+    fun activate(tabId: Long) {
+        activeId = tabId
+        entries.forEach { (id, e) -> if (id == tabId) e.webView.onResume() else e.webView.onPause() }
+    }
+
+    fun onActivityPause() = activeId?.let(entries::get)?.webView?.onPause()
+
+    fun onActivityResume() = activeId?.let(entries::get)?.webView?.onResume()
+
+    fun applyCosmetic(config: AdBlockConfig) = entries.values.forEach { it.cosmetic.apply(config) }
+
+    /** Destruye las WebViews de pestañas que ya no existen. */
+    fun retain(tabIds: Set<Long>) {
+        entries.keys.filter { it !in tabIds }.forEach { id -> entries.remove(id)?.let { destroy(it.webView) } }
+    }
+
+    /** Miniatura de lo que se ve ahora en la pestaña (para el selector). */
+    fun captureThumbnail(tab: BrowserTab) {
+        if (tab.state.value.showHome) {
+            tab.thumbnail.value = null
+            return
+        }
+        val webView = entries[tab.id]?.webView ?: return
+        val w = webView.width
+        val h = webView.height
+        if (w <= 0 || h <= 0) return
+        val scale = THUMB_WIDTH.toFloat() / w
+        val bitmap = runCatching {
+            Bitmap.createBitmap(THUMB_WIDTH, (h * scale).toInt().coerceAtLeast(1), Bitmap.Config.RGB_565).also { bmp ->
+                val canvas = Canvas(bmp)
+                canvas.scale(scale, scale)
+                canvas.translate(-webView.scrollX.toFloat(), -webView.scrollY.toFloat())
+                webView.draw(canvas)
+            }
+        }.getOrNull() ?: return
+        tab.thumbnail.value = bitmap
+    }
+
+    /** Guarda el historial de todas y las destruye (la Activity se va). */
+    fun saveAndDestroyAll() {
+        entries.values.forEach { e ->
+            vm.onTabHibernated(e.tab, saveState(e.webView))
+            destroy(e.webView)
+        }
+        entries.clear()
+    }
+
+    private fun hibernate(tabId: Long) {
+        // Sin miniatura nueva: ya no está en pantalla; vale la capturada al salir de ella.
+        val e = entries.remove(tabId) ?: return
+        vm.onTabHibernated(e.tab, saveState(e.webView))
+        destroy(e.webView)
+    }
+
+    private fun saveState(webView: WebView): Bundle? =
+        Bundle().takeIf { webView.saveState(it) != null }
+
+    private fun destroy(webView: WebView) {
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        webView.stopLoading()
+        webView.destroy()
+    }
+
+    private fun create(tab: BrowserTab): WebView {
+        val id = tab.id
+        val events = object : BrowserEvents {
+            override fun onPageStarted(url: String) = vm.onPageStarted(id, url)
+            override fun onProgress(progress: Int) { vm.onProgress(id, progress) }
+            override fun onTitle(title: String) = vm.onTitle(id, title)
+            override fun onIcon(url: String, icon: Bitmap) = vm.onIcon(id, url, icon)
+            override fun onHistoryChanged(url: String, canGoBack: Boolean, canGoForward: Boolean) =
+                vm.onHistoryChanged(id, url, canGoBack, canGoForward)
+            override fun onMessage(text: String) = vm.message(text)
+            override fun shouldBlockNavigation(url: String, hasGesture: Boolean, isRedirect: Boolean, tappedLink: Boolean) =
+                vm.shouldBlockNavigation(id, url, hasGesture, isRedirect, tappedLink)
+            override fun onExternalRequest(label: String, launch: () -> Unit) = vm.onExternalRequest(label, launch)
+            override fun onNewWindow(url: String, tappedLink: Boolean) = vm.onNewWindow(id, url, tappedLink)
+        }
+        return createBrowserWebView(context, events) { vm.interceptRequest(id, it) }.also { wv ->
+            wv.setOnLongClickListener { longPress(wv) }
+        }
+    }
+
+    /**
+     * Pulsación larga: en un enlace abre el menú de enlace. Las imágenes traducidas no llegan
+     * aquí (translator.js consume su `contextmenu` para alternar original/traducida).
+     */
+    private fun longPress(webView: WebView): Boolean {
+        val hit = webView.hitTestResult
+        return when (hit.type) {
+            WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
+                hit.extra?.takeIf(::isWebUrl)?.let(onLinkLongPress)
+                hit.extra != null
+            }
+            WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                // extra es la imagen; el href del enlace se pide aparte.
+                val handler = Handler(Looper.getMainLooper()) { msg ->
+                    msg.data.getString("url")?.takeIf(::isWebUrl)?.let(onLinkLongPress)
+                    true
+                }
+                webView.requestFocusNodeHref(handler.obtainMessage())
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun isWebUrl(url: String) =
+        url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+
+    private companion object {
+        const val THUMB_WIDTH = 240
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Celeste de fondo de los logos (Inspiracion/). -->
+    <color name="ic_launcher_background">#D9EAFA</color>
+    <color name="splash_background">#DAEDFB</color>
+</resources>

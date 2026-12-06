@@ -1,0 +1,391 @@
+# Reina
+
+**Navegador para Android que traduce al español mientras navegas, incluido el texto que aparece dentro de las imágenes.**
+
+Reina es un navegador basado en WebView que traduce las páginas en el propio dispositivo y al vuelo:
+
+- **Texto de la página:** se reemplaza en su sitio, sin recargar y sin romper el diseño.
+- **Texto dentro de imágenes:** OCR en el dispositivo, y la traducción se dibuja encima de la misma imagen (globos de webtoons, tablas de medidas, recetas, patrones…).
+
+Funciona sin cuentas ni servidores propios. La traducción usa ML Kit: es gratuita, ilimitada y funciona sin conexión. Los proveedores en la nube con capa gratuita (MyMemory, Azure Translator, Google Cloud Translation) son opcionales y solo se usan cuando el usuario los pide.
+
+> Proyecto personal, distribuido como APK firmado (no está en Google Play). Idioma de destino: español. Idiomas de origen principales: inglés y coreano.
+
+---
+
+## Índice
+
+- [Funciones](#funciones)
+- [Por qué un navegador propio](#por-qué-un-navegador-propio)
+- [Requisitos](#requisitos)
+- [Compilar y ejecutar](#compilar-y-ejecutar)
+- [Arquitectura](#arquitectura)
+- [Cómo funciona la traducción](#cómo-funciona-la-traducción)
+- [Historial de desarrollo y pruebas](#historial-de-desarrollo-y-pruebas)
+- [Privacidad y seguridad](#privacidad-y-seguridad)
+- [Limitaciones conocidas](#limitaciones-conocidas)
+- [Créditos](#créditos)
+- [Licencia](#licencia)
+
+---
+
+## Funciones
+
+**Traducción**
+- Traducción automática del texto de la página: solo lo visible o a punto de verse, con soporte para scroll infinito y SPAs.
+- Traducción de imágenes al vuelo:
+  - OCR latino y coreano.
+  - Las tiras verticales muy altas se procesan por franjas solapadas.
+  - Pulsación larga sobre una imagen para alternar entre original y traducida.
+- Interruptores independientes para texto e imágenes; alternar entre traducción y original.
+- «Mejorar traducción»: retraduce un párrafo con un proveedor en la nube, bajo demanda.
+
+**Navegación**
+- Pestañas múltiples:
+  - selector en cuadrícula con miniaturas;
+  - hibernación automática (máximo 6 WebViews vivas);
+  - restauración al volver a abrir la app.
+- Bloqueo de anuncios con la lista [oisd small](https://oisd.nl/):
+  - CSS que oculta los huecos de anuncios;
+  - bloqueo de redirecciones no autorizadas;
+  - aviso antes de abrir Play Store u otra app.
+- Favoritos, «Continuar leyendo» (retoma la posición de lectura) e historial de traducciones manuales.
+
+**Integración con Android**
+- Puede ser el navegador predeterminado y abrir enlaces compartidos desde otras apps.
+- «Traducir con Reina» en el menú de texto seleccionado de cualquier app (`ACTION_PROCESS_TEXT`).
+- Traducción de capturas e imágenes compartidas.
+
+**Nube opcional y controlada**
+- Claves de API cifradas con el Android Keystore.
+- `QuotaGuard` corta al 90 % de la capa gratuita de cada proveedor, para no generar cargos nunca.
+
+## Por qué un navegador propio
+
+- **Extensiones o apps externas:** una app de terceros no puede modificar el contenido de las páginas dentro de Chrome o Firefox.
+- **Navegadores comerciales:** traducen el texto, pero no las imágenes en línea. Google Lens lo hace imagen por imagen, a mano y enviando la imagen a un servidor.
+- **`AccessibilityService` con overlay:** se descartó porque es frágil, se desalinea al hacer scroll y consume mucha batería.
+
+## Requisitos
+
+| | |
+|---|---|
+| Android | 8.0 o superior (`minSdk` 26); `targetSdk` 37 |
+| Arquitecturas (release) | `arm64-v8a`, `armeabi-v7a` |
+| Desarrollo | Android Studio reciente, JDK 17+, SDK de Android 37 |
+| Espacio | ~30 MB por par de idiomas de ML Kit (se descargan bajo demanda) |
+
+## Compilar y ejecutar
+
+```bash
+# Build de depuración (incluye todas las ABI para usar el emulador)
+./gradlew assembleDebug
+
+# Pruebas unitarias (JVM)
+./gradlew testDebugUnitTest
+
+# Instalar en un dispositivo conectado
+./gradlew installDebug
+```
+
+### Build de release firmado
+
+La firma se lee de un archivo `keystore.properties` en la raíz del proyecto. Ese archivo está en `.gitignore`, igual que cualquier `*.jks`:
+
+```properties
+storeFile=mi-keystore.jks
+storePassword=…
+keyAlias=…
+keyPassword=…
+```
+
+Para generar el APK:
+
+```bash
+./gradlew assembleRelease
+# → app/build/outputs/apk/release/app-release.apk
+```
+
+Sin `keystore.properties`, el build de release se genera sin firmar.
+
+### Personalizar «Acerca de»
+
+Los textos de la pantalla «Acerca de» salen de `app/src/generic/res/values/about.xml`. Para tener una versión propia (una dedicatoria o una foto) sin publicarla:
+
+1. Crea `app/src/personal/res` con los mismos recursos.
+2. Si `about_has_photo` vale `true`, añade la foto en `drawable-nodpi/about_photo.webp`.
+
+Si esa carpeta existe, Gradle la usa en lugar de la genérica. Está en `.gitignore`.
+
+### Proveedores en la nube (opcional)
+
+No hace falta configurar nada para usar la app: por defecto todo pasa por ML Kit. Para usar la nube, introduce las claves en **Ajustes → Traducción**. Nunca van en el código, en `BuildConfig` ni en el repositorio.
+
+| Proveedor | Capa gratuita | Necesita |
+|---|---|---|
+| MyMemory | ~5k caracteres/día (~50k con email) | Nada; email opcional |
+| Azure Translator F0 | 2M caracteres/mes | Clave y región |
+| Google Cloud Translation v2 | 500k caracteres/mes | Clave de API |
+
+## Arquitectura
+
+MVVM con una Clean Architecture ligera en un **módulo único** (`app`), organizado en paquetes por capa:
+
+- **Inyección de dependencias:** manual, con `AppContainer`.
+- **Asincronía:** Coroutines y Flow.
+- **Servicios en segundo plano:** ninguno; todo se ejecuta bajo demanda.
+
+```
+com.astar.reina
+├── core/        Utilidades puras (normalización, hashing, URLs, sitios) y AppContainer
+├── domain/      Casos de uso: TranslateText, TranslateBatch, TranslateImage, QuotaGuard…
+├── data/
+│   ├── local/       Room: caché de traducciones, caché de OCR, historial, lectura, cuotas
+│   ├── settings/    DataStore (ajustes, pestañas) y SecretStore (Keystore + AES-GCM)
+│   ├── ocr/         ML Kit Text Recognition (latino + coreano, por franjas)
+│   ├── langid/      ML Kit Language ID
+│   ├── image/       Renderizado de la traducción sobre la imagen, caché de bytes
+│   ├── adblock/     Lista de dominios, NavigationGuard, AdBlocker
+│   ├── webbridge/   Puente WebView ↔ Kotlin (WebMessageListener) y cola de imágenes
+│   └── provider/    ML Kit, MyMemory, Azure, Google v2
+├── ui/          Compose: browser (pestañas, WebViewPool), home, bookmarks, history,
+│                settings, quick (traducción rápida translúcida), components, theme
+└── assets/
+    ├── translator.js       Recorrido del DOM, observers, sustitución de texto e imágenes
+    └── adblock/            Lista oisd small incluida en el APK
+```
+
+### Stack
+
+| Área | Tecnología |
+|---|---|
+| Lenguaje y UI | Kotlin, Jetpack Compose (Material 3) |
+| Navegador | WebView mediante `AndroidView` y `androidx.webkit` |
+| ML en el dispositivo | ML Kit: Text Recognition v2 (latino + coreano), Translation, Language ID |
+| Persistencia | Room (con AutoMigration y esquemas versionados en `app/schemas`) y DataStore |
+| Red | OkHttp, sin Retrofit |
+| Build | Gradle Kotlin DSL y version catalog (`gradle/libs.versions.toml`) |
+
+## Cómo funciona la traducción
+
+### Texto de la página
+
+1. Un script se inyecta al inicio del documento con `WebViewCompat.addDocumentStartJavaScript`.
+2. Un `TreeWalker` recorre los nodos de texto. Ignora `script`, `style`, `code`, `pre` y los campos de formulario.
+3. Un `IntersectionObserver` limita la traducción a lo visible o a punto de verse.
+4. El texto se envía a Kotlin en lotes de ~20 segmentos mediante `WebMessageListener`, no con `addJavascriptInterface`. El puente solo acepta mensajes del script propio.
+5. `TranslateTextUseCase` procesa cada segmento en este orden:
+   1. normaliza el texto;
+   2. detecta el idioma;
+   3. consulta la caché de Room;
+   4. traduce con el motor elegido;
+   5. si algo falla, recurre a ML Kit;
+   6. guarda el resultado en la caché.
+6. El script reemplaza el texto y guarda el original. Un `MutationObserver` traduce el contenido que se añade después.
+
+### Imágenes
+
+```
+<img> entra en el viewport → filtros (tamaño mínimo, sin iconos, sin animadas)
+  → bytes capturados en shouldInterceptRequest (sin descargar dos veces y respetando el Referer)
+  → caché de OCR por hash de bytes
+  → ML Kit OCR (franjas solapadas en tiras altas) → agrupación en bloques/globos/celdas
+  → traducción por bloque (los números y unidades de las tablas se conservan)
+  → ImageRenderer: rellena con el color de fondo muestreado y dibuja el texto ajustado
+  → el JS sustituye src/srcset, conservando el original para alternar
+```
+
+### Bloqueo de anuncios y redirecciones
+
+- **Subrecursos:** las peticiones a dominios de la lista oisd small se bloquean en `shouldInterceptRequest`, nunca las del propio sitio. La lista se guarda como hashes de 64 bits ordenados (~0,5 MB en memoria) y se busca por sufijo de dominio.
+- **CSS cosmético:** se inyecta al inicio del documento para ocultar los huecos de anuncios.
+- **Navegación del marco principal:** `NavigationGuard` permite las navegaciones al mismo sitio, los enlaces tocados, las redirecciones 3xx y los saltos automáticos hasta 5 s después de una navegación permitida. El resto se bloquea con un aviso «Abrir».
+- **Otras apps** (`market:`, `intent:`, `tel:`…): siempre se pregunta antes de abrirlas. Un `intent://` con `browser_fallback_url` carga la versión web dentro de Reina.
+- **Excepciones:** se pueden añadir por sitio desde el menú ⋯.
+
+## Historial de desarrollo y pruebas
+
+El proyecto se construyó por fases. Cada fase entregó funcionalidad usable, pruebas unitarias en la JVM y pruebas manuales en un dispositivo físico ARM con páginas sintéticas servidas por `adb reverse`.
+
+| Fase | Entrega | Pruebas unitarias nuevas | Total |
+|---|---|---|---|
+| 1 | Núcleo: navegador y traducción de texto | 18 | 18 |
+| 2 | Traducción de imágenes al vuelo | 31 | 49 |
+| 3 | Entradas externas e historial | 10 | 59 |
+| 4 | Proveedores en la nube y cuotas | 24 | 83 |
+| 5 | Bloqueo de anuncios y redirecciones | 18 | 101 |
+| 6 | Pestañas múltiples | 5 | 106 |
+
+### Fase 1 — Núcleo
+
+Incluye:
+- navegador WebView con barra de URL/búsqueda, favoritos y aviso «No seguro» en `http://`;
+- ML Kit (traducción y Language ID) y caché en Room;
+- traducción del texto de la página al vuelo.
+
+**Pruebas unitarias:**
+
+| Clase de prueba | Qué cubre |
+|---|---|
+| `TextNormalizerTest` | Espacios, saltos de línea, texto sin letras |
+| `HashingTest` | SHA-256 conocido; la clave de caché depende del idioma destino |
+| `UrlResolverTest` | Dominio → https, texto → búsqueda, esquemas no web |
+| `TranslateTextUseCaseTest` | Normalización y caché; mismo idioma; idioma de la página como pista en textos cortos; modelo ausente; lotes deduplicados con una sola consulta a la caché |
+
+**Pruebas manuales:** navegación y traducción de páginas reales en inglés.
+
+### Fase 2 — Imágenes al vuelo
+
+Incluye:
+- intercepción de bytes y OCR por franjas;
+- agrupación de bloques y renderizado;
+- sustitución en la página y alternar original/traducida;
+- cachés de OCR y de imágenes renderizadas.
+
+**Pruebas unitarias:**
+
+| Clase de prueba | Qué cubre |
+|---|---|
+| `TextRegionPlannerTest` | Globos de diálogo como un bloque; recetas y tablas por línea; números y tallas intactos; cajas reales capturadas del dispositivo |
+| `TilePlannerTest` | Franjas solapadas en tiras altas; fusión de bloques duplicados en el solape |
+| `PixelAnalysisTest` | Color de fondo muestreado; crecer dentro del globo sin cruzar su borde; color de texto con contraste |
+| `FontFitterTest` | Mayor tamaño de fuente que cabe en la caja |
+| `ImageFormatTest` | Detección de GIF/WebP/APNG animados y SVG |
+| `TranslateImageUseCaseTest` | Flujo completo con caché; imagen sin texto o ya en español; modelo ausente; GIF animado omitido |
+
+**Pruebas manuales:** páginas sintéticas con un globo en inglés, una tabla de medidas, una receta y una tira coreana de 5000 px; también la pulsación larga y el interruptor de imágenes.
+
+**Ajustes tras la prueba en el dispositivo:**
+- ML Kit a veces separa cada línea de un globo en bloques distintos; ahora se unen.
+- Las cajas de ML Kit pueden dejar fuera parte de la primera letra; se añadió un paso de cobertura.
+- Language ID falla con textos cortos; en esos casos se usa el idioma de la página.
+
+### Fase 3 — Entradas externas
+
+Incluye:
+- «Abrir con» y opción de navegador predeterminado;
+- texto compartido: un enlace se abre en el navegador, el resto se traduce;
+- `PROCESS_TEXT` y traducción de imágenes compartidas (compartir o guardar el resultado);
+- historial de traducciones manuales y «Continuar leyendo».
+
+**Pruebas unitarias:**
+
+| Clase de prueba | Qué cubre |
+|---|---|
+| `SharedTextTest` | Distinguir entre enlace y texto en lo compartido (título + URL, puntuación final, textos largos con enlace) |
+| `TranslateManualTextUseCaseTest` | Conserva la estructura de líneas; texto ya en español; modelo ausente; solo números |
+
+**Pruebas manuales:** compartir desde Chrome, `PROCESS_TEXT` desde otras apps, imagen compartida y retomar la lectura.
+
+### Fase 4 — Nube bajo demanda
+
+Incluye:
+- pantalla de Ajustes;
+- `SecretStore` (AES-256-GCM con clave del Android Keystore);
+- proveedores MyMemory, Azure y Google v2;
+- `QuotaGuard` (Room, periodos UTC, reserva de cuota antes de cada llamada);
+- «Mejorar traducción».
+
+**Pruebas unitarias:**
+
+| Clase de prueba | Qué cubre |
+|---|---|
+| `TextChunkerTest` | Fragmentación por párrafo y oración que se reconstruye exacta; bytes UTF-8 en coreano; palabras enormes |
+| `QuotaGuardTest` | Corte al 90 %; reinicio diario; cuota mensual compartida; el email amplía el límite de MyMemory |
+| `TranslateTextCloudTest` | Fragmentar y reunir; cuota agotada o error → ML Kit; en modo nube, la caché local no cuenta como acierto |
+| `CloudParsersTest` | Respuestas reales y de error de MyMemory, Azure y Google (autenticación, cuota, límite de frecuencia, respuesta inválida) |
+
+**Pruebas manuales:**
+- MyMemory con llamadas reales;
+- Azure con una clave inválida, para comprobar que se rechaza correctamente.
+
+### Fase 5 — Bloqueo de anuncios y redirecciones
+
+Incluye:
+- lista oisd small incluida en el APK y actualizable bajo demanda;
+- bloqueo de subrecursos y CSS cosmético;
+- `NavigationGuard`;
+- aviso antes de abrir otras apps;
+- excepciones por sitio.
+
+**Pruebas unitarias:**
+
+| Clase de prueba | Qué cubre |
+|---|---|
+| `DomainBlocklistTest` | Cabecera y duplicados; bloqueo de dominio y subdominios, nunca de padres ni de dominios parecidos; mayúsculas y punto final; carga la lista incluida |
+| `NavigationGuardTest` | Dominio bloqueado incluso con toque; mismo sitio siempre permitido; sufijos públicos; 3xx y primera página; toque en enlace o fuera de él; salto automático temprano o tardío |
+| `SitesTest` | Dominio registrable, IPs y `localhost`, URLs no web |
+
+**Pruebas manuales:** una página sintética con:
+- recursos de anuncios;
+- capa JS que redirige al tocar;
+- `market://` e `intent://` con versión web;
+- redirección JS tardía.
+
+También se probaron la excepción por sitio y «Actualizar lista».
+
+### Fase 6 — Pestañas
+
+Incluye:
+- `WebViewPool` con un máximo de 6 WebViews vivas; las demás se hibernan con `saveState`, conservando el historial;
+- cola de imágenes compartida que prioriza la pestaña activa;
+- selector con miniaturas;
+- persistencia en DataStore;
+- menú de pulsación larga en enlaces.
+
+**Pruebas unitarias:**
+
+| Clase de prueba | Qué cubre |
+|---|---|
+| `TabRulesTest` | Al cerrar, qué pestaña queda activa (la que la abrió, la siguiente o la anterior); la WebView menos usada se hiberna, nunca la visible |
+
+**Pruebas manuales:**
+- `target=_blank` y vuelta a la pestaña de origen con «Atrás»;
+- `window.open` bloqueado desde un overlay;
+- abrir en segundo plano;
+- miniaturas en el selector;
+- restauración tras forzar el cierre;
+- 8 pestañas con hibernación, conservando el historial;
+- traducción en una pestaña restaurada;
+- «Cerrar todas».
+
+### Pendiente de validar
+
+- Sitios reales de webtoons y sitios con anuncios agresivos.
+- Inicios de sesión OAuth con el bloqueo activo.
+- Azure y Google con claves reales.
+
+## Privacidad y seguridad
+
+- Sin analíticas, rastreadores ni Firebase.
+- Permisos: solo `INTERNET` y `ACCESS_NETWORK_STATE`.
+- WebView:
+  - Safe Browsing activo;
+  - `allowFileAccess = false`;
+  - sin acceso a contenido local.
+- Las claves de API se guardan cifradas con AES-256-GCM, con una clave del Android Keystore. No se usa `EncryptedSharedPreferences`, que está deprecado.
+- Por defecto todo se traduce en el dispositivo. A la nube solo se envía lo que el usuario pide.
+
+## Limitaciones conocidas
+
+- **Tipografía:** las fuentes muy estilizadas y el texto curvo o vertical se reconocen mal. No hay OCR para japonés ni chino.
+- **Fondos:** el relleno plano puede notarse sobre fondos complejos.
+- **Formatos de imagen omitidos:**
+  - GIF, WebP y APNG animados;
+  - imágenes de fondo CSS y `<canvas>`;
+  - video.
+- **Coreano → español:** ML Kit traduce pasando por el inglés, así que la calidad es menor.
+- **WebView:**
+  - Google bloquea el inicio de sesión con cuenta de Google;
+  - la sesión es independiente de la de Chrome;
+  - no admite extensiones.
+
+## Créditos
+
+- [ML Kit](https://developers.google.com/ml-kit): OCR, traducción e identificación de idioma en el dispositivo.
+- [oisd](https://oisd.nl/): lista de dominios de anuncios (*small*).
+- [OkHttp](https://square.github.io/okhttp/), Jetpack Compose, Room, DataStore y AndroidX WebKit.
+
+## Licencia
+
+[MIT](LICENSE). La lista oisd y las bibliotecas de terceros conservan sus propias licencias.

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.Reina" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- Hoja de traducción rápida sobre la app de origen. -->
+    <style name="Theme.Reina.Translucent">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <!-- Pantalla de arranque: corona (Inspiracion/reina_logo) sobre celeste. -->
+    <style name="Theme.Reina.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.Reina</item>
+    </style>
+</resources>
