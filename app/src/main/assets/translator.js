@@ -21,6 +21,8 @@
   var MAX_SEGMENT = 5000;
   var SAMPLE_CHARS = 1500;
   var MIN_IMAGE_PX = 120;
+  var MAX_IMG_RETRIES = 2;       // reintentos automáticos de una imagen que falló
+  var IMG_RETRY_DELAY_MS = 4000; // por reintento (4 s, 8 s)
   var RENDERED_HOST = 'reina.invalid';
   var SKIP = 'script,style,noscript,code,pre,kbd,samp,textarea,input,select,option,svg,math,' +
     'template,iframe,canvas,[contenteditable=""],[contenteditable="true"],[translate="no"],.notranslate';
@@ -31,6 +33,7 @@
   var imagesEnabled = false; // interruptor "Traducir imágenes"
   var skipPage = false;      // página ya en español: no se recorre el texto
   var pageLang = null;
+  var debugImages = false;   // solo en debug: informar por qué se omite cada imagen
 
   function textActive() { return configured && enabled && !skipPage; }
   // Las imágenes se procesan aunque la página esté en español: pueden contener otro idioma.
@@ -299,13 +302,15 @@
   // IMÁGENES
   // =====================================================================
 
-  // img -> { status, reqId, src, url, orig, applied, showOriginal }
-  //   status: new | sent | done | skip | failed
+  // img -> { status, reqId, src, url, orig, applied, showOriginal, retries }
+  //   status: new | sent | done | skip | failed | small (pequeña en pantalla; se vigila si crece)
   //   orig: atributos originales guardados al aplicar la traducción
   var imgState = new WeakMap();
   var imgPending = new Map(); // reqId -> img
   var nextImgId = 1;
   var imgIo = new IntersectionObserver(onImgIntersect, { rootMargin: '100% 0px 100% 0px' });
+  // Imágenes grandes que se ven pequeñas (carrusel, maquetación sin terminar): se reevalúan si crecen.
+  var imgResize = typeof ResizeObserver === 'function' ? new ResizeObserver(onImgResize) : null;
 
   function scanImages(root) {
     if (!root || root.nodeType !== Node.ELEMENT_NODE) return;
@@ -317,7 +322,7 @@
   function registerImg(img) {
     var st = imgState.get(img);
     if (!st) {
-      st = { status: 'new', reqId: 0, src: null, url: null, orig: null, applied: false, showOriginal: false };
+      st = { status: 'new', reqId: 0, src: null, url: null, orig: null, applied: false, showOriginal: false, retries: 0 };
       imgState.set(img, st);
     }
     if (st.status === 'new' || st.status === 'failed') observeImg(img);
@@ -348,11 +353,22 @@
     }
     var src = img.currentSrc || img.src;
     var rect = img.getBoundingClientRect();
-    if (!/^https?:/i.test(src) || src.indexOf(RENDERED_HOST) !== -1 || /\.svg(\?|#|$)/i.test(src) ||
-        img.naturalWidth < MIN_IMAGE_PX || img.naturalHeight < MIN_IMAGE_PX ||
-        rect.width < MIN_IMAGE_PX || rect.height < MIN_IMAGE_PX) {
+    var reason = null;
+    if (src.indexOf(RENDERED_HOST) !== -1) reason = 'propia';
+    else if (!/^https?:/i.test(src)) reason = 'sin URL http (' + src.slice(0, 5) + ')';
+    else if (/\.svg(\?|#|$)/i.test(src)) reason = 'svg';
+    else if (img.naturalWidth < MIN_IMAGE_PX || img.naturalHeight < MIN_IMAGE_PX) reason = 'pequeña';
+    if (reason) {
       st.status = 'skip';
       imgIo.unobserve(img);
+      if (reason !== 'propia') reportSkip(img, src, reason);
+      return;
+    }
+    if (rect.width < MIN_IMAGE_PX || rect.height < MIN_IMAGE_PX) {
+      st.status = 'small';
+      imgIo.unobserve(img);
+      if (imgResize) imgResize.observe(img);
+      reportSkip(img, src, 'pequeña en pantalla');
       return;
     }
     imgIo.unobserve(img);
@@ -367,6 +383,34 @@
       type: 'image', id: id, src: src, pageLang: pageLang,
       w: Math.round(rect.width), h: Math.round(rect.height), distance: Math.round(distance)
     });
+  }
+
+  function reportSkip(img, src, reason) {
+    if (debugImages) post({ type: 'imageSkip', reason: reason, src: String(src).slice(0, 300) });
+  }
+
+  function onImgResize(entries) {
+    for (var i = 0; i < entries.length; i++) {
+      var img = entries[i].target;
+      var st = imgState.get(img);
+      if (!st || st.status !== 'small') { imgResize.unobserve(img); continue; }
+      var rect = img.getBoundingClientRect();
+      if (rect.width >= MIN_IMAGE_PX && rect.height >= MIN_IMAGE_PX) {
+        imgResize.unobserve(img);
+        st.status = 'new';
+        if (imagesActive()) observeImg(img);
+      }
+    }
+  }
+
+  /** Fallo transitorio (descarga, timeout): se vuelve a pedir al rato si sigue en pantalla. */
+  function scheduleRetry(img, st) {
+    st.retries++;
+    if (st.retries > MAX_IMG_RETRIES) return;
+    var reqId = st.reqId;
+    setTimeout(function () {
+      if (st.status === 'failed' && st.reqId === reqId && imagesActive() && img.isConnected) observeImg(img);
+    }, IMG_RETRY_DELAY_MS * st.retries);
   }
 
   function onImageResult(msg) {
@@ -384,8 +428,11 @@
       st.status = 'done';
       st.url = msg.url;
       if (imagesActive() && !st.showOriginal) applyImage(img, st);
+    } else if (msg.status === 'skip') {
+      st.status = 'skip';
     } else {
-      st.status = msg.status === 'skip' ? 'skip' : 'failed';
+      st.status = 'failed';
+      if (msg.retry !== false) scheduleRetry(img, st);
     }
   }
 
@@ -405,10 +452,11 @@
       height: attr(img, 'height'),
       sources: sources.map(function (s) { return { el: s, srcset: attr(s, 'srcset') }; })
     };
-    // Mantener el tamaño de maquetación aunque la imagen traducida tenga otra resolución.
+    // Mantener el tamaño de maquetación aunque la imagen traducida tenga otra resolución (las muy
+    // grandes se reducen). Solo el ancho: el alto sale de la proporción, que es la misma; un
+    // atributo height deformaría la imagen si el sitio fija el ancho por CSS (width:100%).
     if (st.orig.width === null && st.orig.height === null) {
       img.setAttribute('width', String(img.naturalWidth));
-      img.setAttribute('height', String(img.naturalHeight));
     }
     st.applied = true;
     sources.forEach(function (s) { s.removeAttribute('srcset'); });
@@ -441,7 +489,7 @@
     var imgs = document.images;
     for (var i = 0; i < imgs.length; i++) {
       var st = registerImg(imgs[i]);
-      if (st.status === 'failed') { st.status = 'new'; observeImg(imgs[i]); }
+      if (st.status === 'failed') { st.status = 'new'; st.retries = 0; observeImg(imgs[i]); }
     }
     applyImagesMode();
   }
@@ -471,6 +519,8 @@
     st.orig = null;
     st.url = null;
     st.showOriginal = false;
+    st.retries = 0;
+    if (imgResize) imgResize.unobserve(img);
     if (imagesActive()) observeImg(img);
   }
 
@@ -552,6 +602,7 @@
         configured = true;
         enabled = !!msg.enabled;
         imagesEnabled = !!msg.images;
+        debugImages = !!msg.debug;
         pageLang = msg.pageLang || null;
         skipPage = !!msg.skip;
         refreshAll();

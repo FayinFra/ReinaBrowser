@@ -94,6 +94,8 @@ class BottomPanelActions(
     val onImprove: () -> Unit,
     val onSettings: () -> Unit,
     val onToggleSiteAdBlock: () -> Unit,
+    /** Se empezó o se dejó de editar la dirección (su teclado no oculta la barra). */
+    val onAddressEditing: (Boolean) -> Unit = {},
 )
 
 @Composable
@@ -155,6 +157,7 @@ private fun AddressBar(state: BrowserUiState, actions: BottomPanelActions) {
         // Sin foco automático: el teclado solo aparece cuando el usuario toca la barra.
         focusManager.clearFocus()
     }
+    LaunchedEffect(editing) { actions.onAddressEditing(editing) }
     LaunchedEffect(editing) {
         if (editing) {
             value = TextFieldValue(state.url, TextRange(0, state.url.length))

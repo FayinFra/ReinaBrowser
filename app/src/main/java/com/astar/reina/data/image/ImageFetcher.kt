@@ -1,11 +1,13 @@
 package com.astar.reina.data.image
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import com.astar.reina.core.DebugLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Cache
@@ -24,8 +26,13 @@ import java.util.concurrent.TimeUnit
  * - [intercept]: desde shouldInterceptRequest, mientras "Traducir imágenes" está activo. La WebView
  *   recibe los bytes en streaming y a la vez se guardan en [ImageBytesCache] (sin doble descarga).
  * - [fetch]: respaldo bajo demanda (con cookies y Referer) si la imagen no se capturó.
+ * Si el sitio rechaza a OkHttp, [policy] devuelve la imagen a la WebView (ver [InterceptPolicy]).
  */
-class ImageFetcher(context: Context, private val bytesCache: ImageBytesCache) {
+class ImageFetcher(
+    context: Context,
+    private val bytesCache: ImageBytesCache,
+    private val policy: InterceptPolicy = InterceptPolicy(),
+) {
     private val appContext = context.applicationContext
 
     private val client: OkHttpClient by lazy {
@@ -54,12 +61,23 @@ class ImageFetcher(context: Context, private val bytesCache: ImageBytesCache) {
         if (!accept.startsWith("image/")) return null
         if (headers.keys.any { it.equals("Range", true) }) return null
         if (request.url.path?.endsWith(".svg", ignoreCase = true) == true) return null
+        val host = request.url.host
+        if (!policy.shouldIntercept(host)) return null
 
         val response = try {
             client.newCall(buildRequest(url, headers)).execute()
         } catch (_: IOException) {
             return null
         } catch (_: IllegalArgumentException) {
+            return null
+        }
+        val verdict = policy.judge(host, response.code, response.header("Content-Type"))
+        if (verdict != InterceptPolicy.Verdict.USE) {
+            storeCookies(url, response)
+            response.close()
+            if (verdict == InterceptPolicy.Verdict.NATIVE_HOST) {
+                DebugLog.d("Imágenes de $host rechazadas a OkHttp (${response.code}); las carga la WebView")
+            }
             return null
         }
         return try {
@@ -72,6 +90,8 @@ class ImageFetcher(context: Context, private val bytesCache: ImageBytesCache) {
 
     suspend fun fetch(url: String, referer: String?): ByteArray? = withContext(Dispatchers.IO) {
         bytesCache.get(url)?.let { return@withContext it }
+        // El sitio ya rechazó a OkHttp: no hay forma de obtener los bytes sin que nos bloquee.
+        if (!policy.shouldIntercept(Uri.parse(url).host)) return@withContext null
         val headers = buildMap {
             put("Accept", acceptHeader())
             put("User-Agent", defaultUserAgent)
@@ -80,7 +100,9 @@ class ImageFetcher(context: Context, private val bytesCache: ImageBytesCache) {
         try {
             client.newCall(buildRequest(url, headers)).execute().use { response ->
                 storeCookies(url, response)
-                if (!response.isSuccessful) return@withContext null
+                if (policy.judge(Uri.parse(url).host, response.code, response.header("Content-Type")) !=
+                    InterceptPolicy.Verdict.USE
+                ) return@withContext null
                 val body = response.body
                 if (body.contentLength() > MAX_CAPTURE) return@withContext null
                 val bytes = readLimited(body.byteStream()) ?: return@withContext null

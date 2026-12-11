@@ -74,6 +74,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
 import androidx.compose.runtime.snapshotFlow
+import android.os.SystemClock
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -133,6 +146,63 @@ fun BrowserScreen(vm: BrowserViewModel) {
         pool.onScrolled = { scrolls.tryEmit(Unit) }
         onDispose { pool.onScrolled = null }
     }
+
+    // ---- Barra que se oculta al desplazar (ToolbarAutoHide) ----
+    val autoHide = remember { ToolbarAutoHide() }
+    var barOffset by remember { mutableFloatStateOf(0f) } // px; 0 = visible
+    var barHeight by remember { mutableIntStateOf(0) } // px, con el margen de la barra del sistema
+    var addressEditing by remember { mutableStateOf(false) }
+    val barScope = rememberCoroutineScope()
+    val barJob = remember { arrayOfNulls<Job>(1) }
+    suspend fun slideBar(to: Float) {
+        val from = barOffset
+        if (from == to) return
+        animate(from, to, animationSpec = tween(BAR_ANIMATION_MS)) { v, _ ->
+            autoHide.animatedTo(v)
+            barOffset = v
+        }
+    }
+    // Al terminar el gesto (sin dedo y sin scroll durante un instante) se acomoda del todo.
+    fun settleBarLater() {
+        barJob[0]?.cancel()
+        barJob[0] = barScope.launch {
+            delay(ToolbarAutoHide.SETTLE_DELAY_MS)
+            if (autoHide.isTouching) return@launch
+            val from = barOffset
+            val to = autoHide.settle()
+            autoHide.animatedTo(from)
+            slideBar(to)
+        }
+    }
+    fun showBar() {
+        barJob[0]?.cancel()
+        autoHide.show()
+        autoHide.animatedTo(barOffset)
+        barJob[0] = barScope.launch { slideBar(0f) }
+    }
+    DisposableEffect(pool, pagePusher) {
+        pool.onScrollDelta = { dy, y ->
+            barJob[0]?.cancel()
+            barOffset = autoHide.onScroll(dy, y, SystemClock.uptimeMillis(), programmatic = pagePusher.isMoving)
+            settleBarLater()
+        }
+        pool.onTouch = { down ->
+            if (down) {
+                barJob[0]?.cancel()
+                autoHide.onTouchDown()
+            } else {
+                autoHide.onTouchUp(SystemClock.uptimeMillis())
+                settleBarLater()
+            }
+        }
+        onDispose {
+            pool.onScrollDelta = null
+            pool.onTouch = null
+        }
+    }
+    LaunchedEffect(barHeight) { autoHide.height = barHeight.toFloat() }
+    val pageFullHeight = barOffset > 0f
+    LaunchedEffect(pageFullHeight) { autoHide.onPageResized(SystemClock.uptimeMillis()) }
     LaunchedEffect(tabs) { pool.retain(tabs.map { it.id }.toSet()) }
     LaunchedEffect(adBlock) { pool.applyCosmetic(adBlock) }
     LaunchedEffect(Unit) { vm.loads.collect { load -> pool.peek(load.tabId)?.loadUrl(load.url) } }
@@ -140,6 +210,25 @@ fun BrowserScreen(vm: BrowserViewModel) {
     val tab = activeTab
     val webView: WebView? = tab?.let { t -> remember(t.id) { pool.obtain(t) } }
     LaunchedEffect(tab?.id) { tab?.let { pool.activate(it.id) } }
+
+    // La barra vuelve: página nueva o cambio de pestaña; queda fija en el inicio o si está
+    // apagado en Ajustes. Con el teclado de un formulario de la página se oculta (deja sitio a la
+    // página); con el de la barra de direcciones se queda, porque ahí se escribe.
+    val barCanHide = settings.autoHideToolbar && !state.showHome
+    val barForcedHidden = barCanHide && imeVisible && !addressEditing
+    LaunchedEffect(barCanHide) {
+        if (!barCanHide) showBar()
+        autoHide.enabled = barCanHide
+    }
+    LaunchedEffect(barForcedHidden) {
+        barJob[0]?.cancel()
+        val from = barOffset
+        autoHide.forcedHidden = barForcedHidden
+        val to = autoHide.offset
+        autoHide.animatedTo(from)
+        barJob[0] = barScope.launch { slideBar(to) }
+    }
+    LaunchedEffect(tab?.id, state.url) { showBar() }
 
     val voiceIntent = remember {
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -192,6 +281,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
         onHistory = { context.startActivity(Intent(context, HistoryActivity::class.java)) },
         onImprove = vm::startImprove,
         onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java)) },
+        onAddressEditing = { addressEditing = it },
         onToggleSiteAdBlock = {
             vm.toggleSiteAdBlock()?.let { config ->
                 pool.applyCosmetic(config)
@@ -200,14 +290,24 @@ fun BrowserScreen(vm: BrowserViewModel) {
         },
     )
 
+    // La página deja sitio a la barra solo cuando esta se ve del todo; en cuanto empieza a
+    // ocultarse ocupa también su sitio (sin huecos detrás), salvo la barra del sistema.
+    val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // Con el teclado abierto, imePadding ya deja el margen de la barra del sistema.
+    val pageBottom = when {
+        !pageFullHeight -> with(density) { barHeight.toDp() }
+        imeVisible -> 0.dp
+        else -> navBarInset
+    }
+
     Box(Modifier.fillMaxSize()) {
-        Column(
+        Box(
             Modifier
                 .fillMaxSize()
                 .background(colors.background)
                 .imePadding()
         ) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.fillMaxSize().padding(bottom = pageBottom)) {
                 if (tab != null && webView != null) {
                     key(tab.id) {
                         AndroidView(
@@ -244,6 +344,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                         busy = state.improving ||
                             !state.showHome && state.translateEnabled && (state.progress < 100 || state.imagesBusy > 0),
                         tabCount = tabs.size,
+                        toolbarVisible = !pageFullHeight,
                         scrolls = scrolls,
                         blocked = vm.mascotBlocked,
                         bookmarked = mascotBookmarked,
@@ -278,7 +379,11 @@ fun BrowserScreen(vm: BrowserViewModel) {
                 adBlockHere = vm.adBlockHere(adBlock, state.url),
                 tabCount = tabs.size,
                 actions = actions,
-                modifier = Modifier.navigationBarsPadding(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { barHeight = it.height }
+                    .offset { IntOffset(0, barOffset.roundToInt()) }
+                    .navigationBarsPadding(),
             )
         }
 
@@ -344,6 +449,9 @@ fun BrowserScreen(vm: BrowserViewModel) {
 }
 
 private data class BookmarkDialog(val bookmark: Bookmark?)
+
+/** Duración del deslizamiento de la barra al acomodarse o volver. */
+private const val BAR_ANIMATION_MS = 180
 
 @Composable
 private fun ImproveBanner(improving: Boolean, provider: String, onCancel: () -> Unit, modifier: Modifier = Modifier) {

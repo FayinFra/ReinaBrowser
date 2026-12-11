@@ -27,6 +27,7 @@ class SettingsRepository(context: Context) {
             searchEngine = prefs[SEARCH_ENGINE].toEnum(SearchEngine.GOOGLE),
             autoTranslate = prefs[AUTO_TRANSLATE] ?: true,
             translateImages = prefs[TRANSLATE_IMAGES] ?: true,
+            autoHideToolbar = prefs[AUTO_HIDE_TOOLBAR] ?: true,
             cloudEnabled = prefs[CLOUD_ENABLED] ?: false,
             cloudProvider = prefs[CLOUD_PROVIDER].toEnum(ProviderId.MYMEMORY)
                 .takeIf { it != ProviderId.MLKIT } ?: ProviderId.MYMEMORY,
@@ -43,6 +44,7 @@ class SettingsRepository(context: Context) {
     suspend fun setSearchEngine(engine: SearchEngine) = set(SEARCH_ENGINE, engine.name)
     suspend fun setAutoTranslate(enabled: Boolean) = set(AUTO_TRANSLATE, enabled)
     suspend fun setTranslateImages(enabled: Boolean) = set(TRANSLATE_IMAGES, enabled)
+    suspend fun setAutoHideToolbar(enabled: Boolean) = set(AUTO_HIDE_TOOLBAR, enabled)
     suspend fun setCloudEnabled(enabled: Boolean) = set(CLOUD_ENABLED, enabled)
     suspend fun setCloudProvider(provider: ProviderId) = set(CLOUD_PROVIDER, provider.name)
     suspend fun setCloudImages(enabled: Boolean) = set(CLOUD_IMAGES, enabled)
@@ -72,6 +74,7 @@ class SettingsRepository(context: Context) {
         val SEARCH_ENGINE = stringPreferencesKey("search_engine")
         val AUTO_TRANSLATE = booleanPreferencesKey("auto_translate")
         val TRANSLATE_IMAGES = booleanPreferencesKey("translate_images")
+        val AUTO_HIDE_TOOLBAR = booleanPreferencesKey("auto_hide_toolbar")
         val CLOUD_ENABLED = booleanPreferencesKey("cloud_enabled")
         val CLOUD_PROVIDER = stringPreferencesKey("cloud_provider")
         val CLOUD_IMAGES = booleanPreferencesKey("cloud_images")

@@ -81,6 +81,8 @@ data class AppSettings(
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,
     val autoTranslate: Boolean = true,
     val translateImages: Boolean = true,
+    /** La barra inferior se oculta al desplazar la página hacia abajo (como Chrome). */
+    val autoHideToolbar: Boolean = true,
     /** Nube bajo demanda («Mejorar traducción», hoja rápida, imágenes si [cloudImages]). */
     val cloudEnabled: Boolean = false,
     val cloudProvider: ProviderId = ProviderId.MYMEMORY,

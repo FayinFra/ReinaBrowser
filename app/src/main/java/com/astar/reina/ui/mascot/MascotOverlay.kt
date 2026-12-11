@@ -72,6 +72,7 @@ class MascotActions(
  * que quede por debajo se recorta, así que se asoma desde detrás de la barra.
  *
  * @param shown false la oculta sin perder su estado (selector de pestañas, teclado abierto).
+ * @param toolbarVisible la barra se ve (si se ocultó al desplazar, no hay contador al que ir).
  * @param bookmarked se guardó un favorito (a veces le saca una foto).
  */
 @Composable
@@ -81,6 +82,7 @@ fun MascotOverlay(
     shown: Boolean,
     busy: Boolean,
     tabCount: Int,
+    toolbarVisible: Boolean,
     scrolls: Flow<Unit>,
     blocked: Flow<Unit>,
     bookmarked: Flow<Unit>,
@@ -95,6 +97,7 @@ fun MascotOverlay(
     val busyNow by rememberUpdatedState(busy)
     val shownNow by rememberUpdatedState(shown)
     val tabsNow by rememberUpdatedState(tabCount)
+    val toolbarNow by rememberUpdatedState(toolbarVisible)
     val actionsNow by rememberUpdatedState(actions)
     var frame by remember { mutableStateOf(brain.tick(now())) }
     var counterX by remember { mutableFloatStateOf(0f) }
@@ -117,7 +120,7 @@ fun MascotOverlay(
                     delay(IDLE_TICK_MS)
                 }
                 frame = brain.tick(
-                    now(), busyNow, tabsNow, counterX.takeIf { it > 0f },
+                    now(), busyNow, tabsNow, counterX.takeIf { it > 0f && toolbarNow },
                     page = shownNow && actionsNow.canPushPage(),
                 )
                 when (val command = brain.takePageCommand()) {
@@ -149,7 +152,7 @@ fun MascotOverlay(
             brain.setBounds(widthDp, MascotSprites.HALF_WIDTH.value)
             // El contador de pestañas es el cuarto de cinco botones repartidos en la barra.
             counterX = widthDp * COUNTER_FRACTION
-            frame = brain.tick(now(), busyNow, tabsNow, counterX)
+            frame = brain.tick(now(), busyNow, tabsNow, counterX.takeIf { toolbarNow })
         }
         if (!shown || !frame.visible) return@BoxWithConstraints
 

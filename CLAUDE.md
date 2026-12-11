@@ -58,6 +58,7 @@ La descripción para usuarios, las instrucciones de compilación y el resumen de
   - `app/src/generic/res` tiene los valores genéricos y está versionado;
   - `app/src/personal/res` tiene la versión propia, está en `.gitignore` y se respalda fuera del proyecto junto al keystore.
 - `app/build.gradle.kts` añade `src/personal/res` si existe; si no, `src/generic/res`. Nunca ambos, para que no haya recursos duplicados.
+- `-PaboutGeneric` fuerza los genéricos aunque exista `src/personal` (APK para compartir: `release/Reina-<versionName>-generica.apk`).
 - Cualquier recurso nuevo de este tipo debe existir en las dos carpetas.
 
 **Versiones**
@@ -160,6 +161,11 @@ JS sustituye src/srcset y conserva el original (pulsación larga = alternar)
 Reglas:
 - La concurrencia de OCR está limitada y la cola es prioritaria: primero la pestaña activa y lo más cercano al viewport.
 - El interruptor «Traducir imágenes» es independiente del de texto.
+- Captura con OkHttp (`InterceptPolicy`, lógica pura): si el sitio rechaza a OkHttp (401/403/429/503, o HTML en lugar de la imagen: Cloudflare, anti-hotlink), la imagen la carga la WebView y el host deja de interceptarse durante la sesión. Esas imágenes se ven, pero no se traducen (no hay bytes).
+- Una imagen que falla se reintenta sola 2 veces (4 s y 8 s), salvo si falta un modelo. Una imagen grande que se ve pequeña (<120 px) se vigila con `ResizeObserver` y se reevalúa si crece.
+- Al sustituir una imagen sin `width`/`height` se fija solo `width` (un `height` la deformaría si el sitio fija el ancho por CSS).
+- Diagnóstico: en compilaciones debug (`DebugLog`, tag `Reina`) el log dice por qué no se traduce cada imagen. En release no se escribe nada.
+- Si un sitio no muestra imágenes por su detector de bloqueadores, la solución es la excepción «Bloquear anuncios aquí».
 - Las imágenes animadas (GIF, WebP, APNG) se omiten.
 - Las imágenes de fondo CSS, `<canvas>` y el video quedan fuera de alcance.
 - OCR:
@@ -219,6 +225,14 @@ Reglas:
 - `target=_blank` y `window.open`: abren una pestaña nueva solo tras un toque y si `NavigationGuard` lo permite; si no, aviso «Ventana emergente bloqueada · Abrir».
 - Pulsación larga en un enlace: abrir en una pestaña nueva en segundo plano (aviso «Ver»), copiar o compartir.
 - «Atrás» sin historial en una pestaña abierta por otra la cierra y vuelve a la de origen.
+
+### Barra inferior que se oculta
+- Como Chrome: sigue al scroll px a px (se oculta al bajar, vuelve al subir) y al terminar el gesto se acomoda del todo visible u oculta. Lógica pura en `ToolbarAutoHide`.
+- La barra flota sobre la página; la WebView solo cambia de tamaño al cruzar el 0 (ocupa también el sitio de la barra en cuanto esta empieza a bajar y lo devuelve cuando se ve del todo), no en cada fotograma.
+- Solo la mueven los desplazamientos del usuario (dedo o lanzamiento hasta 1,5 s después de soltar), nunca el empujón de la mascota ni «Continuar leyendo». Tras cada cambio de tamaño se ignora el scroll 200 ms (al final del documento la WebView recorta su scroll y entraría en bucle).
+- Vuelve siempre: arriba del todo, página nueva o cambio de pestaña, pantalla de inicio (fija). Ajuste «Ocultar la barra al desplazar», activado por defecto.
+- Teclado: si lo abre un campo de la página (formularios), la barra se oculta (`forcedHidden`) y la página llega hasta el teclado; al cerrarlo vuelve. Si lo abre la barra de direcciones, la barra se queda.
+- La mascota sigue a la barra: con la barra oculta se apoya en el borde inferior y no va al contador de pestañas.
 
 ### Mascota
 - Una osita sobre la barra inferior, dentro del área de la página (`MascotOverlay` en `BrowserScreen`). No flota sobre otras apps: eso pediría `SYSTEM_ALERT_WINDOW`.

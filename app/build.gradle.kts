@@ -59,8 +59,10 @@ android {
     }
     sourceSets {
         // Textos y foto de «Acerca de»: src/personal (fuera de git) si existe; si no, los genéricos.
+        // `-PaboutGeneric` fuerza los genéricos (APK para compartir sin la versión propia).
+        val usePersonal = file("src/personal/res").exists() && !project.hasProperty("aboutGeneric")
         getByName("main") {
-            res.srcDir(if (file("src/personal/res").exists()) "src/personal/res" else "src/generic/res")
+            res.srcDir(if (usePersonal) "src/personal/res" else "src/generic/res")
         }
     }
 }

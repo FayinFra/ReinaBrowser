@@ -6,6 +6,7 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.astar.reina.core.DebugLog
 import com.astar.reina.domain.LanguageDetector
 import com.astar.reina.domain.Segment
 import com.astar.reina.domain.SimilarLanguages
@@ -137,6 +138,9 @@ class PageTranslationBridge(
             "hello" -> onHello(json, replyProxy)
             "batch" -> onBatch(json, replyProxy)
             "image" -> onImage(json, replyProxy)
+            "imageSkip" -> if (DebugLog.enabled) {
+                DebugLog.d("Imagen omitida (${json.optString("reason").take(40)}): ${json.optString("src").take(300)}")
+            }
             "scroll" -> onScroll(json, replyProxy)
             "improve" -> onImprove(json, replyProxy)
         }
@@ -164,6 +168,8 @@ class PageTranslationBridge(
                     .put("type", "config")
                     .put("enabled", enabled)
                     .put("images", imagesEnabled)
+                    // Solo en debug: el script informa por qué omite cada imagen.
+                    .put("debug", DebugLog.enabled)
                     .put("pageLang", pageLang ?: JSONObject.NULL)
                     // Página ya en el idioma destino: no se recorre salvo que el usuario lo pida.
                     .put("skip", pageLang == targetLang),
@@ -220,11 +226,15 @@ class PageTranslationBridge(
                         listener.onImageTranslated()
                     }
                     is ImageOutcome.NoChange -> reply.put("status", "skip")
+                    // Sin reintento automático: se reintenta al descargar el modelo (retry()).
                     is ImageOutcome.ModelRequired -> {
-                        reply.put("status", "failed")
+                        reply.put("status", "failed").put("retry", false)
                         listener.onModelsRequired(outcome.languages)
                     }
                     is ImageOutcome.Failed -> reply.put("status", "failed")
+                }
+                if (DebugLog.enabled && outcome !is ImageOutcome.Rendered) {
+                    DebugLog.d("Imagen sin traducir ($outcome): ${src.take(300)}")
                 }
                 send(replyProxy, reply)
             }

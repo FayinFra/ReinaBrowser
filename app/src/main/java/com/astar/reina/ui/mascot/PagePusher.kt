@@ -18,6 +18,9 @@ class PagePusher(private val activeWebView: () -> WebView?) {
     private var startY = 0
     private var animator: ValueAnimator? = null
 
+    /** ¿Está moviendo la página ahora? (ese scroll no es del usuario). */
+    val isMoving: Boolean get() = animator?.isRunning == true
+
     fun canPush(): Boolean = activeWebView()?.canScrollVertically(1) == true
 
     fun push(px: Int) {

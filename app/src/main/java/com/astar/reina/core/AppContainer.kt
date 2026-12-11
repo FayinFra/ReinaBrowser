@@ -35,6 +35,13 @@ import kotlinx.coroutines.SupervisorJob
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
+    /** Compilación depurable: diagnóstico en el log (p. ej. por qué no se traduce una imagen). */
+    val debuggable = (appContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
+    init {
+        DebugLog.enabled = debuggable
+    }
+
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val database by lazy { AppDatabase.build(appContext) }

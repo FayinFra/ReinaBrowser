@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.WebView
 
@@ -28,6 +29,12 @@ class WebViewPool(
 
     /** El usuario desplaza la página visible (la mascota se esconde). */
     var onScrolled: (() -> Unit)? = null
+
+    /** La página visible se desplazó [dy] px y quedó en [y] (barra que se oculta). */
+    var onScrollDelta: ((dy: Int, y: Int) -> Unit)? = null
+
+    /** Dedo sobre la página visible: true al apoyarlo, false al levantarlo. */
+    var onTouch: ((down: Boolean) -> Unit)? = null
 
     fun peek(tabId: Long): WebView? = entries[tabId]?.webView
 
@@ -132,7 +139,22 @@ class WebViewPool(
         }
         return createBrowserWebView(context, events) { vm.interceptRequest(id, it) }.also { wv ->
             wv.setOnLongClickListener { longPress(wv) }
-            wv.setOnScrollChangeListener { _, _, y, _, oldY -> if (y != oldY && activeId == id) onScrolled?.invoke() }
+            wv.setOnScrollChangeListener { _, _, y, _, oldY ->
+                if (y != oldY && activeId == id) {
+                    onScrolled?.invoke()
+                    onScrollDelta?.invoke(y - oldY, y)
+                }
+            }
+            // Solo observa (devuelve false): los toques siguen llegando a la página.
+            wv.setOnTouchListener { _, e ->
+                if (activeId == id) {
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> onTouch?.invoke(true)
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onTouch?.invoke(false)
+                    }
+                }
+                false
+            }
         }
     }
 

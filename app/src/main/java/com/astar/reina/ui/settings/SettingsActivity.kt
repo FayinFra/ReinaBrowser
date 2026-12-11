@@ -119,6 +119,12 @@ private fun SettingsScreen(vm: SettingsViewModel, s: AppSettings, onClose: () ->
                 }
                 SwitchRow("Traducir automáticamente", "Las páginas se abren ya traducidas.", s.autoTranslate, vm::setAutoTranslate)
                 SwitchRow("Traducir imágenes", "Lee y traduce el texto dentro de las imágenes.", s.translateImages, vm::setTranslateImages)
+                SwitchRow(
+                    "Ocultar la barra al desplazar",
+                    "La barra se esconde al bajar por la página y vuelve al subir.",
+                    s.autoHideToolbar,
+                    vm::setAutoHideToolbar,
+                )
             }
 
             Section("Mascota") {

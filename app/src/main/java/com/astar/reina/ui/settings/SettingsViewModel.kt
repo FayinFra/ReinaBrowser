@@ -61,6 +61,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setSearchEngine(e: SearchEngine) = viewModelScope.launch { container.settings.setSearchEngine(e) }
     fun setAutoTranslate(v: Boolean) = viewModelScope.launch { container.settings.setAutoTranslate(v) }
     fun setTranslateImages(v: Boolean) = viewModelScope.launch { container.settings.setTranslateImages(v) }
+    fun setAutoHideToolbar(v: Boolean) = viewModelScope.launch { container.settings.setAutoHideToolbar(v) }
     fun setCloudEnabled(v: Boolean) = viewModelScope.launch { container.settings.setCloudEnabled(v) }
     fun setCloudImages(v: Boolean) = viewModelScope.launch { container.settings.setCloudImages(v) }
     fun setAzureRegion(v: String) = viewModelScope.launch { container.settings.setAzureRegion(v) }
