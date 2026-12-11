@@ -20,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,6 +75,7 @@ class MascotActions(
  * @param shown false la oculta sin perder su estado (selector de pestañas, teclado abierto).
  * @param toolbarVisible la barra se ve (si se ocultó al desplazar, no hay contador al que ir).
  * @param bookmarked se guardó un favorito (a veces le saca una foto).
+ * @param climbFraction fracción de la altura del área hasta la que puede trepar (0 = no trepa).
  */
 @Composable
 fun MascotOverlay(
@@ -88,6 +90,7 @@ fun MascotOverlay(
     bookmarked: Flow<Unit>,
     actions: MascotActions,
     modifier: Modifier = Modifier,
+    climbFraction: Float = 0f,
 ) {
     val brain = remember { MascotBrain(level).also { it.restoreHome(home) } }
     LaunchedEffect(level) { brain.level = level }
@@ -101,6 +104,9 @@ fun MascotOverlay(
     val actionsNow by rememberUpdatedState(actions)
     var frame by remember { mutableStateOf(brain.tick(now())) }
     var counterX by remember { mutableFloatStateOf(0f) }
+    // Altura del área menos la de la osita: hasta ahí podría subir con climbFraction = 1.
+    var roomDp by remember { mutableFloatStateOf(0f) }
+    val climbNow by rememberUpdatedState(climbFraction)
 
     LaunchedEffect(brain) { scrolls.collect { brain.onScroll(now()) } }
     LaunchedEffect(brain) { blocked.collect { brain.onBlocked(now()) } }
@@ -122,6 +128,7 @@ fun MascotOverlay(
                 frame = brain.tick(
                     now(), busyNow, tabsNow, counterX.takeIf { it > 0f && toolbarNow },
                     page = shownNow && actionsNow.canPushPage(),
+                    climbArea = if (shownNow) climbNow * roomDp else 0f,
                 )
                 when (val command = brain.takePageCommand()) {
                     is PageCommand.Push -> actionsNow.onPushPage(command.dp)
@@ -142,12 +149,23 @@ fun MascotOverlay(
     var dragging by remember { mutableStateOf(false) }
     var dragX by remember { mutableFloatStateOf(0f) }
     val lift = remember { Animatable(0f) }
+    // Caída desde lo alto (salto o se le acabó la exploración): altura extra que baja con rebote.
+    val falling = remember { Animatable(0f) }
+    var fallsShown by remember { mutableIntStateOf(frame.falls) }
+    LaunchedEffect(frame.falls) {
+        if (frame.falls != fallsShown) {
+            falling.snapTo(frame.fallFrom)
+            fallsShown = frame.falls
+            falling.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow))
+        }
+    }
     var menu by remember { mutableStateOf(false) }
     val density = LocalDensity.current
 
     BoxWithConstraints(modifier.fillMaxSize().clipToBounds()) {
         val widthDp = maxWidth.value
         val floorDp = maxHeight.value
+        LaunchedEffect(floorDp) { roomDp = (floorDp - MascotSprites.STAND_HEIGHT.value).coerceAtLeast(0f) }
         LaunchedEffect(widthDp) {
             brain.setBounds(widthDp, MascotSprites.HALF_WIDTH.value)
             // El contador de pestañas es el cuarto de cinco botones repartidos en la barra.
@@ -158,8 +176,20 @@ fun MascotOverlay(
 
         val sprite = sprites.forPose(frame.pose)
         val x = if (dragging) dragX else frame.x
-        val left = x - sprite.width.value / 2
-        val top = floorDp - sprite.height.value + lift.value
+        val atEdge = frame.pose.atEdge && !dragging
+        // Los dibujos del borde van pegados a él; el resto, centrado en su posición.
+        val left = when {
+            atEdge && frame.edgeRight -> widthDp - sprite.width.value
+            atEdge -> 0f
+            else -> x - sprite.width.value / 2
+        }
+        // Hasta que el efecto de la caída arranca, se dibuja desde donde estaba (sin parpadeo).
+        val fallExtra = if (frame.falls != fallsShown) frame.fallFrom else falling.value
+        val height = if (dragging) 0f else frame.y + fallExtra
+        val top = floorDp - sprite.height.value + lift.value - height
+        val flip = (frame.pose == MascotPose.WALK && !frame.facingRight) || (atEdge && !frame.edgeRight)
+        // Trepando se inclina hacia donde avanza.
+        val tilt = -CLIMB_TILT_DEG * frame.slope * if (frame.facingRight) 1f else -1f
 
         // Pequeño «bote» cada vez que cambia de dibujo.
         val pop = remember { Animatable(1f) }
@@ -175,9 +205,14 @@ fun MascotOverlay(
                 .offset { IntOffset((left * density.density).roundToInt(), (top * density.density).roundToInt()) }
                 .size(sprite.width, sprite.height)
                 .graphicsLayer {
-                    transformOrigin = TransformOrigin(0.5f, 1f)
+                    transformOrigin = when {
+                        atEdge && frame.edgeRight -> TransformOrigin(1f, 1f)
+                        atEdge -> TransformOrigin(0f, 1f)
+                        else -> TransformOrigin(0.5f, 1f)
+                    }
                     scaleY = pop.value
-                    scaleX = pop.value * if (frame.pose == MascotPose.WALK && !frame.facingRight) -1f else 1f
+                    scaleX = pop.value * if (flip) -1f else 1f
+                    rotationZ = tilt
                 }
                 .semantics { contentDescription = "Mascota" }
                 .pointerInput(brain) {
@@ -191,10 +226,17 @@ fun MascotOverlay(
                         onDragStart = {
                             // Mantener pulsada y mover es agarrarla, no abrir el menú.
                             menu = false
+                            // La toma desde la altura (y la x, si se asomaba por un borde) a la que estaba.
+                            val fromY = frame.y + falling.value
+                            dragX = frame.x.coerceIn(MascotSprites.HALF_WIDTH.value, widthDp - MascotSprites.HALF_WIDTH.value)
                             brain.onGrab(now())
-                            dragX = frame.x
+                            frame = brain.tick(now())
                             dragging = true
-                            scope.launch { lift.stop() }
+                            scope.launch {
+                                lift.stop()
+                                falling.snapTo(0f)
+                                lift.snapTo((lift.value - fromY).coerceAtLeast(-(floorDp - MascotSprites.STAND_HEIGHT.value)))
+                            }
                         },
                         onDrag = { change, amount ->
                             change.consume()
@@ -299,6 +341,9 @@ private class MascotSprites(private val byPose: Map<MascotPose, Sprite>) {
             val iceCreamDrop = ImageBitmap.imageResource(R.drawable.mascot_icecream_drop)
             val backUp = ImageBitmap.imageResource(R.drawable.mascot_back_up)
             val backDown = ImageBitmap.imageResource(R.drawable.mascot_back_down)
+            val edge1 = ImageBitmap.imageResource(R.drawable.mascot_edge_1)
+            val edge2 = ImageBitmap.imageResource(R.drawable.mascot_edge_2)
+            val edge3 = ImageBitmap.imageResource(R.drawable.mascot_edge_3)
             val walk = ImageBitmap.imageResource(R.drawable.mascot_walk)
             return remember(idle, walk) {
                 val walkScale = STAND_HEIGHT.value / WALK_PX_HEIGHT
@@ -319,6 +364,9 @@ private class MascotSprites(private val byPose: Map<MascotPose, Sprite>) {
                         MascotPose.ICE_CREAM_DROP to still(iceCreamDrop),
                         MascotPose.BACK_UP to still(backUp),
                         MascotPose.BACK_DOWN to still(backDown),
+                        MascotPose.EDGE_1 to still(edge1),
+                        MascotPose.EDGE_2 to still(edge2),
+                        MascotPose.EDGE_3 to still(edge3),
                         MascotPose.WALK to Sprite(
                             walk,
                             (walk.width / WALK_FRAMES * walkScale).dp,
@@ -336,3 +384,6 @@ private fun now(): Long = SystemClock.uptimeMillis()
 
 private const val IDLE_TICK_MS = 250L
 private const val COUNTER_FRACTION = 0.667f
+
+/** Inclinación al trepar o bajar en diagonal. */
+private const val CLIMB_TILT_DEG = 12f

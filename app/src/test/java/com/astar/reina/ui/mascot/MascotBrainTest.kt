@@ -22,6 +22,7 @@ class MascotBrainTest {
         var last: MascotFrame = brain.tick(0)
         val poses = mutableListOf<MascotPose>()
         val commands = mutableListOf<PageCommand>()
+        val frames = mutableListOf<MascotFrame>()
         fun run(
             ms: Long,
             step: Long = 50,
@@ -29,11 +30,13 @@ class MascotBrainTest {
             tabs: Int = 0,
             counterX: Float? = null,
             page: Boolean = false,
+            climb: Float = 0f,
         ): MascotFrame {
             val end = t + ms
             while (t < end) {
                 t = minOf(t + step, end)
-                last = brain.tick(t, busy, tabs, counterX, page)
+                last = brain.tick(t, busy, tabs, counterX, page, climb)
+                frames += last
                 if (poses.lastOrNull() != last.pose) poses += last.pose
                 brain.takePageCommand()?.let { commands += it }
             }
@@ -41,10 +44,10 @@ class MascotBrainTest {
         }
 
         /** Avanza hasta que aparezca [pose] (o se acabe [maxMs]); true si apareció. */
-        fun runUntil(pose: MascotPose, maxMs: Long, page: Boolean = false, busy: Boolean = false): Boolean {
+        fun runUntil(pose: MascotPose, maxMs: Long, page: Boolean = false, busy: Boolean = false, climb: Float = 0f): Boolean {
             val end = t + maxMs
             while (t < end) {
-                if (run(50, page = page, busy = busy).pose == pose) return true
+                if (run(50, page = page, busy = busy, climb = climb).pose == pose) return true
             }
             return false
         }
@@ -470,6 +473,177 @@ class MascotBrainTest {
         c.brain.snooze(c.t)
         repeat(20) { c.brain.onBookmarked(c.t); c.run(photoGap) }
         assertFalse(MascotPose.CAMERA in c.poses)
+    }
+
+    // ---------- Explorar: trepar en zigzag y asomarse por un borde ----------
+
+    private val area = 300f
+
+    /** Reloj justo al empezar la primera travesura, con [climb] dp para trepar. */
+    private fun atMischief(seed: Int, level: MascotLevel, climb: Float = area): Clock {
+        val c = clock(level, seed)
+        val wait = (MascotBrain.cooldownFor(level) ?: MascotBrain.COOLDOWN_NAUGHTY_MS) / 2 + 100
+        while (c.t < wait) {
+            c.run(minOf(30_000L, wait - c.t), step = 250, climb = climb)
+            // Juguetona tarda más que los 90 s de sueño: un toque la mantiene despierta.
+            if (c.t < wait) c.brain.onTap(c.t)
+        }
+        c.frames.clear()
+        c.poses.clear()
+        return c
+    }
+
+    /**
+     * Si la primera travesura de [seed] es explorar, la deja terminar (vuelve al suelo y a su
+     * rincón) y devuelve el reloj, con los fotogramas desde que empezó; si no, null.
+     */
+    private fun exploration(seed: Int, level: MascotLevel = MascotLevel.NAUGHTY): Clock? {
+        val c = atMischief(seed, level)
+        c.run(2_000, climb = area)
+        if (c.frames.none { it.y > 0f }) return null
+        val end = c.t + 300_000
+        while (c.t < end) {
+            val f = c.run(250, climb = area)
+            if (f.y == 0f && abs(f.x - c.brain.home) < 0.01f && f.pose != MascotPose.WALK) return c
+        }
+        error("semilla $seed: no volvió a su rincón")
+    }
+
+    private val explorations by lazy { (1..250).mapNotNull { s -> exploration(s)?.let { s to it } } }
+
+    /** Fases de subida: veces que empieza a trepar desde parada (en el suelo o en la pared). */
+    private fun climbPhases(frames: List<MascotFrame>): Int =
+        frames.zipWithNext().count { (a, b) -> b.slope == 1 && a.slope != 1 }
+
+    @Test fun exploresOnlyWhenPlayfulOrNaughtyAndThereIsRoom() {
+        assertTrue(explorations.size >= 10)
+        for (s in 1..60) {
+            val noRoom = atMischief(s, MascotLevel.NAUGHTY, climb = 0f)
+            assertTrue(noRoom.run(120_000, step = 100, climb = 0f).let { noRoom.frames.all { it.y == 0f } })
+            val calm = atMischief(s, MascotLevel.CALM)
+            calm.run(120_000, step = 100, climb = area)
+            assertTrue(calm.frames.all { it.y == 0f })
+        }
+    }
+
+    @Test fun climbsInAZigzagToAWallRestsAndComesBackHome() {
+        for ((seed, c) in explorations) {
+            val frames = c.frames
+            assertTrue("semilla $seed", frames.all { it.y in 0f..area })
+            // Mientras está arriba y a la vista, no se sale de los márgenes (salvo saliendo de la
+            // pantalla caminando o asomándose por un borde).
+            frames.filter { it.visible && it.y > 0f && it.pose != MascotPose.WALK && !it.pose.atEdge }
+                .forEach { assertTrue("semilla $seed: $it", it.x in margin - 0.01f..width - margin + 0.01f) }
+            // Sube en zigzag: cambia de sentido al menos una vez antes de la primera parada.
+            val firstStop = frames.indexOfFirst { it.y > 0f && it.pose != MascotPose.WALK }
+            val climb = frames.subList(0, firstStop).filter { it.pose == MascotPose.WALK && it.slope == 1 }
+            assertTrue("semilla $seed", climb.map { it.facingRight }.distinct().size == 2)
+            // La primera parada es en una pared, descansando.
+            val stop = frames[firstStop]
+            assertEquals(MascotPose.IDLE, stop.pose)
+            assertTrue("semilla $seed: $stop", abs(stop.x - margin) < 0.01f || abs(stop.x - (width - margin)) < 0.01f)
+            // Termina en el suelo, en su rincón.
+            assertEquals(0f, c.last.y, 0f)
+            assertEquals(c.brain.home, c.last.x, 0.01f)
+        }
+    }
+
+    @Test fun atTheWallDecidesAtRandomToClimbMoreOrComeDown() {
+        val all = explorations.map { it.second.frames }
+        // Sube más de una vez…
+        assertTrue(all.any { climbPhases(it) >= 2 })
+        // …o baja en zigzag…
+        assertTrue(all.any { f -> f.any { it.pose == MascotPose.WALK && it.slope == -1 } })
+        // …o de un salto: la UI ve una caída y la osita sorprendida.
+        assertTrue(all.any { f -> f.zipWithNext().any { (a, b) -> b.falls > a.falls && a.y > 0f && b.pose == MascotPose.SURPRISE } })
+        // Antes de decidir hace algo en la pared.
+        assertTrue(all.all { f -> f.any { it.y > 0f && it.pose in MascotBrain.EDGE_ACTIONS } || f.any { it.pose.atEdge } })
+    }
+
+    @Test fun playfulClimbsLowerAndOnlyOnce() {
+        val playful = (1..250).mapNotNull { exploration(it, MascotLevel.PLAYFUL) }
+        assertTrue(playful.size >= 5)
+        for (c in playful) {
+            assertTrue(c.frames.all { it.y <= area * MascotBrain.CLIMB_FACTOR_PLAYFUL + 0.01f })
+            assertTrue(climbPhases(c.frames) <= 1)
+        }
+    }
+
+    /** Semillas (de cualquier travesura) en las que se asoma por un borde. */
+    private val peekers by lazy {
+        (1..250).mapNotNull { s ->
+            val c = atMischief(s, MascotLevel.NAUGHTY)
+            c.run(150_000, climb = area)
+            if (MascotPose.EDGE_1 in c.poses) s to c else null
+        }
+    }
+
+    @Test fun sometimesLeavesThroughAnEdgeAndPeeksBackIn() {
+        assertTrue(peekers.size >= 5)
+        for ((seed, c) in peekers) {
+            val i = c.poses.indexOf(MascotPose.EDGE_1)
+            // Un ojo, media cara, casi entera, y sale caminando.
+            assertEquals("semilla $seed", listOf(MascotPose.EDGE_1, MascotPose.EDGE_2, MascotPose.EDGE_3, MascotPose.WALK), c.poses.subList(i, i + 4))
+            // Antes salió de la pantalla y no se la vio.
+            val first = c.frames.indexOfFirst { it.pose == MascotPose.EDGE_1 }
+            assertFalse(c.frames[first - 1].visible)
+            assertTrue(c.frames.subList(0, first).any { it.visible && (it.x < 0f || it.x > width) })
+        }
+        // Por los dos lados.
+        assertEquals(setOf(true, false), peekers.map { (_, c) -> c.frames.first { it.pose.atEdge }.edgeRight }.toSet())
+    }
+
+    @Test fun tapWhilePeekingMakesHerComeOutAndWave() {
+        val seed = peekers.first().first
+        val c = atMischief(seed, MascotLevel.NAUGHTY)
+        assertTrue(c.runUntil(MascotPose.EDGE_1, 150_000, climb = area))
+        c.brain.onTap(c.t)
+        c.poses.clear()
+        c.run(8_000, climb = area)
+        assertEquals(MascotPose.WALK, c.poses.first())
+        assertTrue(MascotPose.WAVE in c.poses)
+        assertFalse(c.poses.any { it.atEdge })
+    }
+
+    @Test fun scrollingWhileUpHidesHerAtOnceAndSendsHerHome() {
+        val seed = explorations.first().first
+        val c = atMischief(seed, MascotLevel.NAUGHTY)
+        while (c.last.y < 60f) c.run(50, climb = area)
+        val falls = c.last.falls
+        c.brain.onScroll(c.t)
+        val hidden = c.run(50, climb = area)
+        // Se esconde tras la barra sin caída que animar.
+        assertEquals(0f, hidden.y, 0f)
+        assertEquals(MascotPose.PEEK, hidden.pose)
+        assertEquals(falls, hidden.falls)
+        c.run(30_000, climb = area)
+        assertEquals(0f, c.last.y, 0f)
+        assertEquals(c.brain.home, c.last.x, 0.01f)
+    }
+
+    @Test fun lowerLimitMakesHerJumpDownAndGoHome() {
+        val seed = explorations.first().first
+        val c = atMischief(seed, MascotLevel.NAUGHTY)
+        while (c.last.y < 60f) c.run(50, climb = area)
+        // Pasa del inicio a una página: ya no cabe tan arriba.
+        val f = c.run(50, climb = 40f)
+        assertEquals(0f, f.y, 0f)
+        assertTrue(f.falls > 0)
+        assertTrue(f.fallFrom >= 60f)
+        c.run(30_000, climb = 40f)
+        assertEquals(c.brain.home, c.last.x, 0.01f)
+    }
+
+    @Test fun grabbingWhileUpTakesHerOffTheWall() {
+        val seed = explorations.first().first
+        val c = atMischief(seed, MascotLevel.NAUGHTY)
+        while (c.last.y < 60f) c.run(50, climb = area)
+        c.brain.onGrab(c.t)
+        assertEquals(0f, c.run(50, climb = area).y, 0f)
+        c.brain.onDrop(c.t, 120f)
+        val f = c.run(10_000, climb = area)
+        assertEquals(0f, f.y, 0f)
+        assertEquals(120f, f.x, 0.01f)
     }
 
     private fun abs(v: Float) = kotlin.math.abs(v)

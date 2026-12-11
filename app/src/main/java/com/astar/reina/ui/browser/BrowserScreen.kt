@@ -360,6 +360,13 @@ fun BrowserScreen(vm: BrowserViewModel) {
                             !state.showHome && state.translateEnabled && (state.progress < 100 || state.imagesBusy > 0),
                         tabCount = tabs.size,
                         toolbarVisible = !pageFullHeight,
+                        // Trepa más en el inicio que sobre una página, para no tapar la lectura;
+                        // nada con «Mejorar», que espera un toque en el párrafo.
+                        climbFraction = when {
+                            state.improveMode || state.improving -> 0f
+                            state.showHome -> MASCOT_CLIMB_HOME
+                            else -> MASCOT_CLIMB_PAGE
+                        },
                         scrolls = scrolls,
                         blocked = vm.mascotBlocked,
                         bookmarked = mascotBookmarked,
@@ -529,3 +536,7 @@ private fun ModelDownloadDialog(prompt: ModelPrompt, onConfirm: () -> Unit, onDi
         dismissButton = { TextButton(onClick = onDismiss) { Text("Ahora no") } },
     )
 }
+
+/** Hasta qué fracción de la altura puede trepar la mascota en el inicio y sobre una página. */
+private const val MASCOT_CLIMB_HOME = 0.60f
+private const val MASCOT_CLIMB_PAGE = 0.35f

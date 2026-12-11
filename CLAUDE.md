@@ -113,8 +113,8 @@ com.astar.reina   (applicationId y namespace)
 │   │                ToolbarAutoHide
 │   ├── home/        HomeScreen, HomeWallpaper, HomeBackgroundPicker
 │   ├── bookmarks/, history/, settings/, about/, image/
-│   ├── mascot/      MascotBrain (comportamiento, lógica pura), MascotOverlay (Compose),
-│   │                PagePusher (empuja la página y la devuelve)
+│   ├── mascot/      MascotBrain (comportamiento, lógica pura), ClimbPlanner (zigzag, lógica pura),
+│   │                MascotOverlay (Compose), PagePusher (empuja la página y la devuelve)
 │   ├── quick/       QuickTranslateActivity translúcida (PROCESS_TEXT / SEND)
 │   └── components/, theme/
 └── assets/
@@ -258,15 +258,22 @@ Reglas:
 - **Eventos:** scroll de la WebView visible (`WebViewPool.onScrolled`), bloqueos (`BrowserViewModel.mascotBlocked`), favorito guardado (`mascotBookmarked`; espera a que se cierre el aviso, que la taparía), traducción en curso (carga de la página, imágenes en cola, «Mejorar»).
 - **Niveles** (`MascotLevel` en ajustes): Desactivada (ni se compone), Tranquila (solo reacciona), Juguetona (travesura cada ~5 min, máx. 6 por sesión), Traviesa (~2 min, máx. 15, más variedad). Siempre se esconde al desplazar la página.
 - **Reacciones:** saludo al tocarla, enojo con 5 toques rápidos, sorpresa al bloquear algo, lupa al traducir, cobija antes de dormirse, y foto al guardar un favorito (1 de cada 2 veces, como mucho cada 2 min).
-- **Travesuras** (Juguetona y Traviesa): paseo, escondite, contador de pestañas (Traviesa, 8 o más), helado y «leer contigo».
+- **Travesuras** (Juguetona y Traviesa): paseo, escondite, contador de pestañas (Traviesa, 8 o más), helado, «leer contigo», salir por un lado y asomarse, y explorar.
+  - **Asomarse por un borde:** sale caminando de la pantalla y a los 3–6 s se asoma por el borde derecho o el izquierdo (el dibujo volteado): un ojo, media cara, casi entera, y sale caminando. Un toque mientras se asoma la hace salir y saludar.
+  - **Explorar:** trepa en zigzag (`ClimbPlanner`: tramos de 40–80 dp en una franja de 90–150 dp junto a una pared, para no tardar ~10 s por tramo cruzando la pantalla), descansa en la pared, hace algo (saludo, lupa, carcajada o cámara; el dibujo de asomarse es sobre la barra y en el aire sería una cabeza flotando) y decide al azar subir más o bajar, en zigzag o de un salto. En la pared, 1 de cada 3 veces se va por el costado y se asoma después a otra altura.
+    - Altura máxima: el 60 % del área en el inicio y el 35 % sobre una página (`MASCOT_CLIMB_*` en `BrowserScreen`), nada con «Mejorar»; Juguetona sube hasta el 70 % de eso y una sola vez por exploración, Traviesa hasta 3.
+    - Solo si el usuario no desplazó la página en los últimos 5 s.
+    - Regla: nunca se queda en el aire. Si se le acaban los pasos, va a caminar por el suelo, la agarran o el límite baja, cae al suelo (la UI anima la caída desde `fallFrom`). Si el usuario desplaza la página, se esconde tras la barra al instante y vuelve a su rincón.
+    - Un toque arriba la hace saludar sin bajar.
   - **Helado:** come ~5 s y 1 de cada 4 veces se le cae. Regla: el helado caído solo se muestra justo después de comerlo (si algo se interpone, se omite). Un toque no se lo tira.
   - **Leer contigo:** de espaldas mira la página (arriba) y luego baja la mirada; 1 de cada 3 veces empuja la página 60 dp, se ríe y la devuelve. Solo con una página cargada que se pueda desplazar, sin teclado ni «Mejorar», sin traducción en curso y si el usuario no la desplazó en los últimos 5 s. Máx. 2 empujones por sesión en Juguetona y 4 en Traviesa.
   - El empujón lo hace `PagePusher` con el scroll nativo de la WebView (sin JS) y recuerda la WebView y la posición: un toque, agarrarla, bajar de nivel o desactivarla devuelven la página. Si el usuario la desplaza, la página es suya y no se devuelve. Su propio scroll no la hace esconderse.
 - El reloj corre solo con la Activity en primer plano: por fotograma mientras camina, cuatro veces por segundo si está quieta. Sin animaciones continuas.
-- **Recursos** en `res/drawable-nodpi/mascot_*.webp`: 15 estados a 384 px de alto de pie (96 dp en pantalla) y la tira de caminar (18 fotogramas de 166×252). El fotograma se elige por la distancia caminada (0,875 dp por fotograma, medido en el video) para que los pies no patinen.
+- **Recursos** en `res/drawable-nodpi/mascot_*.webp`: 18 estados a 384 px de alto de pie (96 dp en pantalla) y la tira de caminar (18 fotogramas de 166×252). El fotograma se elige por la distancia caminada (0,875 dp por fotograma, medido en el video) para que los pies no patinen.
 - El rincón se guarda como fracción del ancho (`mascotHome`).
 - Los WebP se regeneran con `tools/mascot_assets.py <carpeta>` (Pillow, numpy y ffmpeg); no se editan a mano. Si cambia la altura de exportación o la velocidad medida, se actualizan `STATE_PX_PER_DP` y `WALK_DP_PER_FRAME` en `MascotOverlay`.
   - La app dibuja cada estado centrado en la posición de la osita: los dibujos asimétricos (cobija, helado caído) se centran en la corona (`CENTER_ON_HEAD`) y el helado caído se corta a la altura de los pies (`FEET_BASE`), para que no salte al cambiar de dibujo.
+  - Los tres del borde (`EDGE_CUT`) traen una línea guía y la mano por delante: el script corta en la línea, o antes si la mano es una bola suelta sobre el cuerpo, y quita la mano (en la pantalla no hay pared que agarrar). La app pega ese corte al borde de la pantalla.
 
 ## Decisiones de producto
 
@@ -306,6 +313,7 @@ El trabajo se organizó en fases. Cada una se cerró con:
 | 7. Grupos de pestañas | Grupos con nombre y color, filtro por chips, selección múltiple, herencia, persistencia; corrección de lenguas hermanas en la detección | 123 | Hecha |
 | 8. Mascota | 15 estados y caminar, arrastre, menú, sueño con cobija, travesuras por nivel (helado, leer contigo y empujar la página), foto al guardar favorito, ajustes | 155 | Hecha |
 | 9. Mejoras | Imágenes más robustas (`InterceptPolicy`, reintentos, reevaluación por tamaño), barra inferior que se oculta, fondos del inicio | 176 | Hecha |
+| 10. Mascota exploradora | Trepar en zigzag, bajar en zigzag o de un salto, salir por un lado y asomarse por un borde | 189 | Hecha |
 
 ### Pruebas por fase
 
@@ -397,6 +405,13 @@ El trabajo se organizó en fases. Cada una se cerró con:
   - barra al bajar, subir, llegar al final del documento y abrir un enlace;
   - teclado de la barra de direcciones frente al de un formulario real;
   - fondo personal en el inicio, legibilidad y chips del ajuste.
+
+**Fase 10**
+- **Unitarias:**
+  - `ClimbPlannerTest`: zigzag que sube de verdad, en diagonal y cambiando de sentido, dentro de los bordes; termina en la pared elegida; se queda en una franja junto a ella; no pasa del límite; bajada en zigzag hasta el suelo.
+  - `MascotBrainTest` (ampliación): explora solo en Juguetona y Traviesa y con sitio; zigzag hasta una pared, descanso y vuelta al rincón; subir más, bajar en zigzag o de un salto; Juguetona más bajo y una sola vez; asomarse en orden y por los dos lados; toque al asomarse; scroll, límite que baja y agarre estando arriba.
+- **Manuales (dispositivo físico, Android 15, 720×1600, con intervalos acortados en una compilación temporal):** zigzag e inclinación al trepar en el inicio, descanso en la pared, subir más, bajada en zigzag, salto con sorpresa, sueño al terminar; salir por la izquierda y asomarse por el borde derecho con el corte pegado al borde.
+- **Pendiente:** ver en el dispositivo el asomarse por el borde izquierdo (volteado) y explorar sobre una página.
 
 **Pendiente general:** webtoons reales probados en m.webtoons.com (texto de imágenes traducido); falla un globo cuya primera línea va en negrita: no se une a la segunda («YOU SHOULD / Cabeza a casa»).
 

@@ -48,6 +48,9 @@ STATES = {
     'reina_2d_helado_ca_do.jpeg': 'icecream_drop',
     'reina_2d_espaldas_mirando_arriba.jpeg': 'back_up',
     'reina_2d_espaldas_mirando_abajo.jpeg': 'back_down',
+    'reina_2d_espiando_paso_2_40.jpeg': 'edge_1',
+    'reina_2d_espiando_paso_3_70.jpeg': 'edge_2',
+    'reina_2d_espiando_borde.jpeg': 'edge_3',
 }
 # Estados cortados abajo (plano de medio cuerpo) cuya base se funde en blanco: se recorta recta,
 # porque en la app ese borde queda tras la barra.
@@ -58,6 +61,15 @@ CENTER_ON_HEAD = {'blanket', 'icecream_drop'}
 # Estados con algo por debajo de los pies (el cono): la base se corta a la altura de los pies,
 # y lo que sobra queda tras la barra igual que en la app.
 FEET_BASE = {'icecream_drop'}
+# Asomándose por el borde: el dibujo trae una línea vertical (el borde) y la mano por delante.
+# Se recorta en la línea (o antes, si la mano tapa el cuerpo) y se quita todo lo de su derecha:
+# en la app ese corte coincide con el borde derecho de la pantalla (y se voltea para el izquierdo).
+EDGE_CUT = {'edge_1', 'edge_2', 'edge_3'}
+# Distancia máxima (px del original) a la izquierda de la línea en la que se busca el contorno
+# de una mano suelta.
+PAW_SCAN = 60
+# Columnas que se quitan antes del corte: el antialias de la línea o del contorno de la mano.
+LINE_MARGIN = 6
 # Estado de referencia: osita de pie, de la corona a los pies.
 STANDING = 'idle'
 STAND_PX = 384
@@ -179,6 +191,31 @@ def cut_at_feet(image):
     return image.crop((0, 0, image.width, int(rows.max()) + 1))
 
 
+def edge_cut_column(image):
+    """Columna donde cortar un dibujo del borde (EDGE_CUT): la línea vertical guía o, si la mano
+    es una bola suelta que tapa el cuerpo junto a la línea, el borde izquierdo de esa mano."""
+    rgb = np.asarray(image.convert('RGB')).astype(np.int16)
+    dark = rgb.sum(axis=2) < 300
+    counts = dark.sum(axis=0)
+    peak = int(counts.argmax())
+    cols = [x for x in range(peak - 10, peak + 11) if counts[x] >= counts[peak] * 0.5]
+    line_left = min(cols)
+    rows = np.nonzero(dark[:, cols].any(axis=1))[0]
+    # La mano pasa por delante de la línea: ahí la línea no se ve.
+    covered = [y for y in range(rows.min(), rows.max()) if not dark[y, cols].any()]
+    lefts = []
+    for y in covered:
+        xs = np.nonzero(dark[y, line_left - PAW_SCAN:line_left])[0]
+        if len(xs):
+            lefts.append(line_left - PAW_SCAN + int(xs.max()))
+    # Contorno más cercano a la línea en cada fila (el de la mano, si la hay).
+    # Mano suelta: su contorno aparece cerca de la línea en casi todas esas filas. Si la mano sale
+    # de un brazo visible, no hay contorno cerca y basta con cortar en la línea.
+    if covered and len(lefts) >= len(covered) * 0.8:
+        return min(lefts) - LINE_MARGIN, 'mano suelta'
+    return line_left - LINE_MARGIN, 'línea'
+
+
 def export_states(src, out):
     cut = {}
     for name, key in STATES.items():
@@ -186,6 +223,12 @@ def export_states(src, out):
         if not os.path.exists(path):
             sys.exit(f'Falta {path}')
         im = remove_background(Image.open(path))
+        if key in EDGE_CUT:
+            cut_x, why = edge_cut_column(Image.open(path))
+            alpha = np.asarray(im)[..., 3].copy()
+            alpha[:, cut_x:] = 0
+            im.putalpha(Image.fromarray(alpha))
+            print(f'{key:9s} corte en x={cut_x} ({why})')
         im = im.crop(im.getbbox())
         if key in FLAT_BASE:
             im = flatten_base(im)

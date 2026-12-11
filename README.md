@@ -58,6 +58,7 @@ Funciona sin cuentas ni servidores propios. La traducción usa ML Kit: es gratui
 **Mascota**
 - Una osita que vive sobre la barra inferior: busca con la lupa mientras se traduce, saluda, se tapa con la cobija y se duerme, se asoma tras la barra mientras lees, se sorprende cuando se bloquea un anuncio y a veces le saca una foto a la página cuando la guardas en favoritos.
 - De vez en cuando hace alguna travesura pequeña: pasea, juega al escondite, come helado (que a veces se le cae) o lee contigo; alguna vez empuja la página un poquito, se ríe y la devuelve a su sitio.
+- También explora: trepa en zigzag por la pantalla, se queda un rato en la pared y decide si sube más o baja (en zigzag o de un salto). A veces sale por un lado y se asoma después por un borde.
 - Se puede arrastrar a cualquier sitio; al soltarla cae al suelo y recuerda su rincón.
 - Cuatro niveles en Ajustes: Desactivada, Tranquila, Juguetona (por defecto) y Traviesa. Pulsación larga sobre ella para dormirla una hora o desactivarla (con «Deshacer»).
 
@@ -253,6 +254,7 @@ El proyecto se construyó por fases. Cada fase entregó funcionalidad usable, pr
 | 7 | Grupos de pestañas (y corrección de lenguas hermanas en la detección) | 17 | 123 |
 | 8 | Mascota interactiva | 32 | 155 |
 | 9 | Imágenes más robustas, barra que se oculta y fondos del inicio | 21 | 176 |
+| 10 | Mascota exploradora | 13 | 189 |
 
 ### Fase 1 — Núcleo
 
@@ -462,6 +464,25 @@ Incluye:
 - barra al bajar, subir, llegar al final del documento y abrir un enlace;
 - teclado de la barra de direcciones frente al de un formulario real;
 - fondo personal en el inicio, legibilidad y chips del ajuste en 720 px.
+
+### Fase 10 — Mascota exploradora
+
+Incluye:
+- **Explorar:**
+  - trepa en zigzag junto a una pared, inclinándose hacia donde avanza;
+  - descansa en la pared, hace algo (saluda, busca con la lupa, se ríe o saca una foto) y decide al azar si sube más o baja, en zigzag o de un salto;
+  - hasta el 60 % de la altura en el inicio y el 35 % sobre una página, para no tapar la lectura (Juguetona sube menos y una sola vez).
+- **Asomarse por un borde:** sale caminando de la pantalla y se asoma después por un borde, con tres dibujos nuevos (un ojo, media cara, casi entera), volteados para el izquierdo.
+- **Nunca se queda en el aire:** si desplazas la página se esconde tras la barra; si la agarras o deja de caber, cae al suelo y vuelve a su rincón.
+
+**Pruebas unitarias:**
+
+| Clase de prueba | Qué cubre |
+|---|---|
+| `ClimbPlannerTest` | Zigzag que sube en diagonal cambiando de sentido y sin salirse; termina en la pared elegida, cerca de ella y sin pasar del límite; bajada hasta el suelo |
+| `MascotBrainTest` (ampliación) | Explorar solo en Juguetona y Traviesa y con sitio; parada en la pared y vuelta al rincón; subir más, bajar en zigzag o de un salto; Juguetona más bajo y una sola vez; asomarse en orden y por los dos lados; toque al asomarse; scroll, límite que baja y agarre estando arriba |
+
+**Pruebas manuales (dispositivo físico, con intervalos acortados):** zigzag e inclinación en el inicio, descanso en la pared, subir más, bajada en zigzag, salto, salir por un lado y asomarse por el borde derecho.
 
 ### Pendiente de validar
 
