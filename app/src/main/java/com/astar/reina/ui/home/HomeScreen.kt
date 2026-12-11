@@ -35,6 +35,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +63,20 @@ import java.util.Locale
 
 private val Spanish: Locale = Locale.forLanguageTag("es")
 
+/** El inicio se dibuja sobre un fondo de imagen (HomeWallpaper). */
+private val LocalOverWallpaper = staticCompositionLocalOf { false }
+
+/** Sobre un fondo de imagen, el texto pequeño lleva una pastilla del color del tema para leerse. */
+@Composable
+private fun Modifier.legibleOnWallpaper(): Modifier {
+    if (!LocalOverWallpaper.current) return this
+    val colors = LocalReinaColors.current
+    return this
+        .clip(RoundedCornerShape(8.dp))
+        .background(colors.background.copy(alpha = 0.85f))
+        .padding(horizontal = 8.dp, vertical = 3.dp)
+}
+
 @Composable
 fun HomeScreen(
     theme: ThemeId,
@@ -80,12 +96,15 @@ fun HomeScreen(
     onEditBookmarks: () -> Unit,
     onModelClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Hay un fondo de imagen detrás (HomeWallpaper): sin color de fondo propio. */
+    overWallpaper: Boolean = false,
 ) {
     val colors = LocalReinaColors.current
+    CompositionLocalProvider(LocalOverWallpaper provides overWallpaper) {
     Column(
         modifier
             .fillMaxSize()
-            .background(colors.background)
+            .then(if (overWallpaper) Modifier else Modifier.background(colors.background))
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp)
@@ -136,9 +155,11 @@ fun HomeScreen(
                 "Guarda tus sitios con el botón de marcador mientras navegas, o tócalo en «Añadir».",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.muted,
+                modifier = Modifier.legibleOnWallpaper(),
             )
         }
         Spacer(Modifier.height(24.dp))
+    }
     }
 }
 
@@ -291,6 +312,7 @@ private fun FavoriteTile(
             color = colors.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.legibleOnWallpaper(),
         )
     }
 }
@@ -376,7 +398,7 @@ private fun AddTile(onAdd: () -> Unit) {
             Icon(Icons.Rounded.Add, contentDescription = "Añadir favorito", tint = colors.muted)
         }
         Spacer(Modifier.height(6.dp))
-        Text("Añadir", style = MaterialTheme.typography.labelMedium, color = colors.muted)
+        Text("Añadir", style = MaterialTheme.typography.labelMedium, color = colors.muted, modifier = Modifier.legibleOnWallpaper())
     }
 }
 

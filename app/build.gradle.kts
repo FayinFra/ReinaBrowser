@@ -61,8 +61,22 @@ android {
         // Textos y foto de «Acerca de»: src/personal (fuera de git) si existe; si no, los genéricos.
         // `-PaboutGeneric` fuerza los genéricos (APK para compartir sin la versión propia).
         val usePersonal = file("src/personal/res").exists() && !project.hasProperty("aboutGeneric")
+        // Fondos de la pantalla de inicio: los genéricos siempre y, además, los personales si
+        // existen (salvo con `-PaboutGeneric`). Un mismo nombre en las dos carpetas es un error.
+        val personalBackgrounds = file("src/personal/assets/home_backgrounds")
+        val genericBackgrounds = file("src/generic/assets/home_backgrounds")
+        val usePersonalBackgrounds = personalBackgrounds.exists() && !project.hasProperty("aboutGeneric")
+        if (usePersonalBackgrounds) {
+            val repeated = personalBackgrounds.list().orEmpty().toSet()
+                .intersect(genericBackgrounds.list().orEmpty().toSet())
+            require(repeated.isEmpty()) {
+                "Fondos con el mismo nombre en src/personal y src/generic: ${repeated.sorted()}"
+            }
+        }
         getByName("main") {
             res.srcDir(if (usePersonal) "src/personal/res" else "src/generic/res")
+            assets.srcDir("src/generic/assets")
+            if (usePersonalBackgrounds) assets.srcDir("src/personal/assets")
         }
     }
 }

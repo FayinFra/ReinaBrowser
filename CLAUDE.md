@@ -60,6 +60,7 @@ La descripción para usuarios, las instrucciones de compilación y el resumen de
 - `app/build.gradle.kts` añade `src/personal/res` si existe; si no, `src/generic/res`. Nunca ambos, para que no haya recursos duplicados.
 - `-PaboutGeneric` fuerza los genéricos aunque exista `src/personal` (APK para compartir: `release/Reina-<versionName>-generica.apk`).
 - Cualquier recurso nuevo de este tipo debe existir en las dos carpetas.
+- Fondos del inicio: a diferencia de «Acerca de», se **combinan**. `src/generic/assets/home_backgrounds` (versionada) va siempre y `src/personal/assets/home_backgrounds` se añade si existe (no con `-PaboutGeneric`). Un nombre repetido en las dos detiene el build.
 
 **Versiones**
 - Subir `versionCode` en cada APK distribuido.
@@ -84,7 +85,8 @@ Notas del build:
 
 ```
 com.astar.reina   (applicationId y namespace)
-├── core/            TextNormalizer, Hashing, UrlResolver, SharedText, TextChunker, Sites, AppContainer
+├── core/            TextNormalizer, Hashing, UrlResolver, SharedText, TextChunker, Sites, AppContainer,
+│                    DebugLog (solo debug)
 ├── domain/
 │   ├── model/       Translation, OcrBlock, TranslatedImage, EngineMode, ProviderId
 │   ├── TranslateTextUseCase    normalizar → idioma → caché → motor → fallback → guardar
@@ -99,15 +101,18 @@ com.astar.reina   (applicationId y namespace)
 │   ├── settings/    SettingsRepository (DataStore), SecretStore (Keystore), TabStore
 │   ├── ocr/         MlKitOcrEngine, TilePlanner (franjas solapadas), RoomOcrCache
 │   ├── langid/      MlKitLanguageIdentifier
-│   ├── image/       AndroidImageRenderer, PixelAnalysis, FontFitter, ImageFormat, ImageFetcher, cachés
+│   ├── image/       AndroidImageRenderer, PixelAnalysis, FontFitter, ImageFormat, ImageFetcher,
+│   │                InterceptPolicy, HomeBackgroundStore, cachés
 │   ├── adblock/     DomainBlocklist, NavigationGuard, AdBlocker
 │   ├── webbridge/   PageTranslationBridge, ImageTranslationQueue, RenderedImageServer
 │   └── provider/    TranslationProvider, MlKitProvider, MyMemoryProvider, AzureProvider,
 │                    GoogleV2Provider
 ├── ui/
 │   ├── browser/     BrowserScreen, BrowserViewModel (pestañas), WebViewPool, TabSwitcher,
-│   │                GroupDialogs, TabRules, TabGroupRules, GroupColors, CosmeticFilter, BottomPanel
-│   ├── home/, bookmarks/, history/, settings/, about/, image/
+│   │                GroupDialogs, TabRules, TabGroupRules, GroupColors, CosmeticFilter, BottomPanel,
+│   │                ToolbarAutoHide
+│   ├── home/        HomeScreen, HomeWallpaper, HomeBackgroundPicker
+│   ├── bookmarks/, history/, settings/, about/, image/
 │   ├── mascot/      MascotBrain (comportamiento, lógica pura), MascotOverlay (Compose),
 │   │                PagePusher (empuja la página y la devuelve)
 │   ├── quick/       QuickTranslateActivity translúcida (PROCESS_TEXT / SEND)
@@ -234,6 +239,18 @@ Reglas:
 - Teclado: si lo abre un campo de la página (formularios), la barra se oculta (`forcedHidden`) y la página llega hasta el teclado; al cerrarlo vuelve. Si lo abre la barra de direcciones, la barra se queda.
 - La mascota sigue a la barra: con la barra oculta se apoya en el borde inferior y no va al contador de pestañas.
 
+### Pantalla de inicio: fondos
+- `HomeBackgroundStore` lista `assets/home_backgrounds` (WebP, PNG o JPEG) y decodifica al ancho de la pantalla, con los dos últimos en memoria. Añadir o quitar fondos es solo cambiar archivos.
+- Rotación (`HomeBackgroundPicker`, lógica pura), en Ajustes › Inicio: cada vez, cada hora, cada día (por defecto) o sin fondo.
+  - Cada hora y cada día recorren todos los fondos en un orden barajado por vuelta, con horas y días locales, y nunca repiten el mismo dos periodos seguidos.
+  - «Cada vez» elige al azar, distinto del anterior.
+  - Se elige al aparecer el inicio.
+- `HomeWallpaper` va detrás de todo, también de la barra inferior. Con fondo:
+  - la WebView de la pestaña se oculta (`INVISIBLE`) para que no asome;
+  - un velo del color del tema (más denso arriba y abajo) hace legible el texto;
+  - el texto pequeño sobre el dibujo (ayuda, «Añadir», nombres de favoritos) lleva una pastilla (`legibleOnWallpaper`).
+- `tools/home_backgrounds.py` convierte diseños a WebP vertical (máx. 1080 × 2400, recorte centrado); por defecto los deja en la carpeta personal.
+
 ### Mascota
 - Una osita sobre la barra inferior, dentro del área de la página (`MascotOverlay` en `BrowserScreen`). No flota sobre otras apps: eso pediría `SYSTEM_ALERT_WINDOW`.
 - Solo captura los toques sobre su cuerpo; el resto llega a la WebView. Lo que queda por debajo del «suelo» se recorta, y así se asoma desde detrás de la barra.
@@ -288,6 +305,7 @@ El trabajo se organizó en fases. Cada una se cerró con:
 | 6. Pestañas | `WebViewPool` con hibernación, cola compartida, selector, persistencia, menú de enlace | 106 | Hecha |
 | 7. Grupos de pestañas | Grupos con nombre y color, filtro por chips, selección múltiple, herencia, persistencia; corrección de lenguas hermanas en la detección | 123 | Hecha |
 | 8. Mascota | 15 estados y caminar, arrastre, menú, sueño con cobija, travesuras por nivel (helado, leer contigo y empujar la página), foto al guardar favorito, ajustes | 155 | Hecha |
+| 9. Mejoras | Imágenes más robustas (`InterceptPolicy`, reintentos, reevaluación por tamaño), barra inferior que se oculta, fondos del inicio | 176 | Hecha |
 
 ### Pruebas por fase
 
@@ -368,6 +386,17 @@ El trabajo se organizó en fases. Cada una se cerró con:
 - **Manuales (emulador API 37):** saludo, asomarse al desplazar, arrastre con sorpresa y caída, mantener y mover sin abrir el menú, menú, desactivar con «Deshacer», enojo y caminata, protesta en Traviesa, lupa al cargar, sueño y despertar, rincón conservado tras forzar el cierre, Ajustes.
 - **Unitarias (ampliación):** helado que se cae a veces y solo justo después de comerlo (también si una reacción se interpone), toque que no lo tira; leer contigo con y sin empujón, página devuelta al tocarla, agarrarla o bajar de nivel, scroll propio que no la esconde, scroll del usuario que se queda con la página, sin empujón con traducción en curso ni sin página ni justo después de desplazar, límite de empujones; foto al azar y con espera; cobija antes de dormir.
 - **Manuales (dispositivo físico, Android 15, 720×1600):** todo lo anterior más paseo, escondite y contador en uso real; helado con caída, leer contigo con empujón y página devuelta a su posición exacta, foto al guardar un favorito tras cerrarse el aviso (con intervalos y probabilidades acortados en una compilación temporal).
+
+**Fase 9**
+- **Unitarias:**
+  - `InterceptPolicyTest`: imagen válida, rechazo del host (401/403/429/503 y HTML con 200), errores sueltos que no marcan el host, límite de hosts.
+  - `ToolbarAutoHideTest`: seguir al dedo, arriba siempre visible, lanzamiento, scroll de la app ignorado, acomodo, desactivar, recorte por cambio de tamaño, teclado de formulario.
+  - `HomeBackgroundPickerTest`: vueltas completas, sin repetir seguidos, estable en el periodo, «cada vez» sin repetir, días y horas locales.
+- **Manuales (dispositivo físico, Android 15, 720×1600):**
+  - página sintética por `adb reverse` con un host que rechaza a OkHttp, una página de desafío, una imagen que falla tres veces y una imagen que crece;
+  - barra al bajar, subir, llegar al final del documento y abrir un enlace;
+  - teclado de la barra de direcciones frente al de un formulario real;
+  - fondo personal en el inicio, legibilidad y chips del ajuste.
 
 **Pendiente general:** webtoons reales probados en m.webtoons.com (texto de imágenes traducido); falla un globo cuya primera línea va en negrita: no se une a la segunda («YOU SHOULD / Cabeza a casa»).
 

@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.astar.reina.domain.model.AppSettings
+import com.astar.reina.domain.model.HomeBackgroundRotation
 import com.astar.reina.domain.model.MascotLevel
 import com.astar.reina.domain.model.ProviderId
 import com.astar.reina.domain.model.SearchEngine
@@ -36,6 +37,7 @@ class SettingsRepository(context: Context) {
             adBlock = prefs[AD_BLOCK] ?: true,
             adBlockExempt = prefs[AD_BLOCK_EXEMPT].orEmpty(),
             mascotLevel = prefs[MASCOT_LEVEL].toEnum(MascotLevel.PLAYFUL),
+            homeBackground = prefs[HOME_BACKGROUND].toEnum(HomeBackgroundRotation.DAILY),
             mascotHome = (prefs[MASCOT_HOME] ?: AppSettings.DEFAULT_MASCOT_HOME).coerceIn(0f, 1f),
         )
     }
@@ -52,6 +54,7 @@ class SettingsRepository(context: Context) {
 
     suspend fun setAdBlock(enabled: Boolean) = set(AD_BLOCK, enabled)
     suspend fun setMascotLevel(level: MascotLevel) = set(MASCOT_LEVEL, level.name)
+    suspend fun setHomeBackground(rotation: HomeBackgroundRotation) = set(HOME_BACKGROUND, rotation.name)
     suspend fun setMascotHome(fraction: Float) = set(MASCOT_HOME, fraction.coerceIn(0f, 1f))
 
     /** Sitios (dominio registrable) donde no se bloquean anuncios ni redirecciones. */
@@ -82,6 +85,7 @@ class SettingsRepository(context: Context) {
         val AD_BLOCK = booleanPreferencesKey("ad_block")
         val AD_BLOCK_EXEMPT = stringSetPreferencesKey("ad_block_exempt")
         val MASCOT_LEVEL = stringPreferencesKey("mascot_level")
+        val HOME_BACKGROUND = stringPreferencesKey("home_background")
         val MASCOT_HOME = floatPreferencesKey("mascot_home")
     }
 }

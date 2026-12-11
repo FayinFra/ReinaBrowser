@@ -37,6 +37,7 @@ Funciona sin cuentas ni servidores propios. La traducción usa ML Kit: es gratui
   - OCR latino y coreano.
   - Las tiras verticales muy altas se procesan por franjas solapadas.
   - Pulsación larga sobre una imagen para alternar entre original y traducida.
+  - Si un sitio rechaza la descarga de la app, la imagen se carga igual (sin traducir); las que fallan se reintentan solas.
 - Interruptores independientes para texto e imágenes; alternar entre traducción y original.
 - «Mejorar traducción»: retraduce un párrafo con un proveedor en la nube, bajo demanda.
 
@@ -50,7 +51,9 @@ Funciona sin cuentas ni servidores propios. La traducción usa ML Kit: es gratui
   - CSS que oculta los huecos de anuncios;
   - bloqueo de redirecciones no autorizadas;
   - aviso antes de abrir Play Store u otra app.
+- La barra inferior se oculta al desplazar hacia abajo y vuelve al subir, como en Chrome; también se oculta mientras escribes en un formulario de la página.
 - Favoritos, «Continuar leyendo» (retoma la posición de lectura) e historial de traducciones manuales.
+- Pantalla de inicio con fondos ilustrados que cambian cada día (o cada hora, o cada vez que se abre).
 
 **Mascota**
 - Una osita que vive sobre la barra inferior: busca con la lupa mientras se traduce, saluda, se tapa con la cobija y se duerme, se asoma tras la barra mientras lees, se sorprende cuando se bloquea un anuncio y a veces le saca una foto a la página cuando la guardas en favoritos.
@@ -133,6 +136,21 @@ Los textos de la pantalla «Acerca de» salen de `app/src/generic/res/values/abo
 2. Si `about_has_photo` vale `true`, añade la foto en `drawable-nodpi/about_photo.webp`.
 
 Si esa carpeta existe, Gradle la usa en lugar de la genérica. Está en `.gitignore`.
+
+### Fondos de la pantalla de inicio
+
+Los fondos salen de dos carpetas, y la app usa las dos juntas:
+
+- `app/src/generic/assets/home_backgrounds/`: versionada, va en todos los APK.
+- `app/src/personal/assets/home_backgrounds/`: fuera de git (`.gitignore`); se añade si existe, salvo con `-PaboutGeneric`.
+
+Un mismo nombre de archivo en las dos carpetas detiene el build. Se aceptan WebP, PNG y JPEG en vertical (la app los recorta por el centro). Para convertir diseños a WebP vertical (máx. 1080 × 2400):
+
+```bash
+python3 tools/home_backgrounds.py <carpeta_con_los_diseños> [carpeta_destino]
+```
+
+Por defecto el destino es la carpeta personal. Cada cuánto cambia el fondo se elige en Ajustes › Inicio (cada vez, cada hora, cada día o sin fondo).
 
 ### Proveedores en la nube (opcional)
 
@@ -234,6 +252,7 @@ El proyecto se construyó por fases. Cada fase entregó funcionalidad usable, pr
 | 6 | Pestañas múltiples | 5 | 106 |
 | 7 | Grupos de pestañas (y corrección de lenguas hermanas en la detección) | 17 | 123 |
 | 8 | Mascota interactiva | 32 | 155 |
+| 9 | Imágenes más robustas, barra que se oculta y fondos del inicio | 21 | 176 |
 
 ### Fase 1 — Núcleo
 
@@ -409,6 +428,40 @@ Incluye:
 | `MascotBrainTest` | Estados y prioridades; saludo, lupa, escondite por scroll; cobija, sueño y despertar gruñón; enfado por toques rápidos (y no por lentos); arrastre y nuevo rincón; protesta en el centro (Traviesa); velocidad de la caminata; frecuencia y límite de travesuras por nivel; escondite; contador de pestañas; siesta de 1 hora; bajar de nivel cancela la travesura; helado (caída al azar, solo tras comerlo, el toque no lo tira); leer contigo (empujón y devolución, toque, agarre, scroll propio y del usuario, sin empujón al traducir ni sin página, límite por sesión); foto al guardar un favorito |
 
 **Pruebas manuales (emulador y dispositivo físico):** saludo, asomarse al desplazar, arrastre en el aire con sorpresa y caída, mantener pulsada y mover (agarra sin abrir el menú), menú, desactivar y «Deshacer», enojo y alejarse caminando, protesta en el centro en Traviesa, lupa mientras carga, sueño y despertar, posición conservada tras forzar el cierre, sección de Ajustes; en el dispositivo, además, paseo, escondite y contador en uso real, helado con caída, leer contigo con la página devuelta a su posición exacta y foto al guardar un favorito.
+
+### Fase 9 — Imágenes más robustas, barra que se oculta y fondos del inicio
+
+Incluye:
+- **Imágenes:**
+  - si un sitio rechaza a OkHttp (401/403/429/503 o una página de desafío en lugar de la imagen), la imagen la carga la WebView y ese host deja de interceptarse durante la sesión;
+  - reintentos automáticos de las imágenes que fallan;
+  - reevaluación de las imágenes que crecen después de cargarse;
+  - la imagen traducida ya no se deforma cuando el sitio fija su ancho por CSS;
+  - en las compilaciones debug, el log explica por qué no se traduce cada imagen.
+- **Barra inferior que se oculta:**
+  - sigue al dedo y se acomoda al soltar;
+  - la página solo cambia de tamaño una vez por gesto;
+  - ignora los desplazamientos de la propia app;
+  - se oculta con el teclado de un formulario de la página;
+  - ajuste para dejarla fija.
+- **Fondos del inicio:**
+  - rotación sin repetir dos seguidos;
+  - fondos genéricos y personales combinados;
+  - velo del color del tema y pastillas en el texto pequeño para que se lea.
+
+**Pruebas unitarias:**
+
+| Clase de prueba | Qué cubre |
+|---|---|
+| `InterceptPolicyTest` | Imagen válida, rechazo del host (401/403/429/503 y HTML con 200), errores sueltos que no marcan el host, mayúsculas y límite de hosts recordados |
+| `ToolbarAutoHideTest` | Seguir al dedo, arriba del todo siempre visible, lanzamiento tras soltar, desplazamientos de la app ignorados, acomodo al soltar, mostrar y desactivar, recorte por cambio de tamaño ignorado, teclado de formulario, barra más baja |
+| `HomeBackgroundPickerTest` | Sin fondos o desactivado, cada vuelta muestra todos, nunca el mismo dos periodos seguidos, estable dentro del periodo, «cada vez» sin repetir el anterior, días y horas locales |
+
+**Pruebas manuales (dispositivo físico):**
+- página sintética con un host que rechaza a OkHttp, página de desafío, imagen que falla tres veces e imagen que crece;
+- barra al bajar, subir, llegar al final del documento y abrir un enlace;
+- teclado de la barra de direcciones frente al de un formulario real;
+- fondo personal en el inicio, legibilidad y chips del ajuste en 720 px.
 
 ### Pendiente de validar
 

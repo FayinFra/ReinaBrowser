@@ -73,6 +73,7 @@ class AppContainer(context: Context) {
     // Fase 2: imágenes
     val imageBytesCache by lazy { ImageBytesCache() }
     val imageFetcher by lazy { ImageFetcher(appContext, imageBytesCache) }
+    val homeBackgrounds by lazy { com.astar.reina.data.image.HomeBackgroundStore(appContext) }
     val ocrEngine by lazy { MlKitOcrEngine() }
     val ocrCache by lazy { RoomOcrCache(database.ocrCacheDao()) }
     val renderedImages by lazy { DiskRenderedImageStore(appContext) }

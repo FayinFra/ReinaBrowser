@@ -9,6 +9,7 @@ import com.astar.reina.domain.QuotaStatus
 import com.astar.reina.domain.model.AppSettings
 import com.astar.reina.domain.model.CloudError
 import com.astar.reina.domain.model.CloudException
+import com.astar.reina.domain.model.HomeBackgroundRotation
 import com.astar.reina.domain.model.MascotLevel
 import com.astar.reina.domain.model.ProviderId
 import com.astar.reina.domain.model.SearchEngine
@@ -68,6 +69,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setAdBlock(v: Boolean) = viewModelScope.launch { container.settings.setAdBlock(v) }
     fun setMascotLevel(v: MascotLevel) = viewModelScope.launch { container.settings.setMascotLevel(v) }
+    fun setHomeBackground(v: HomeBackgroundRotation) = viewModelScope.launch { container.settings.setHomeBackground(v) }
     fun removeExemptSite(site: String) = viewModelScope.launch { container.settings.setAdBlockExempt(site, false) }
 
     fun updateBlocklist() {

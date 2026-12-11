@@ -76,6 +76,14 @@ enum class MascotLevel(val label: String, val description: String) {
     NAUGHTY("Traviesa", "Más travesuras y más seguidas: se enoja, vuelve a su rincón y protesta si hay muchas pestañas."),
 }
 
+/** Cada cuánto cambia el fondo de la pantalla de inicio; [OFF] la deja con el color del tema. */
+enum class HomeBackgroundRotation(val label: String) {
+    EACH_OPEN("Cada vez"),
+    HOURLY("Cada hora"),
+    DAILY("Cada día"),
+    OFF("Sin fondo"),
+}
+
 data class AppSettings(
     val theme: ThemeId = ThemeId.CIELO,
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,
@@ -94,6 +102,7 @@ data class AppSettings(
     /** Sitios donde el usuario desactivó el bloqueo. */
     val adBlockExempt: Set<String> = emptySet(),
     val mascotLevel: MascotLevel = MascotLevel.PLAYFUL,
+    val homeBackground: HomeBackgroundRotation = HomeBackgroundRotation.DAILY,
     /** Rincón de la mascota, como fracción del ancho (0 = izquierda, 1 = derecha). */
     val mascotHome: Float = DEFAULT_MASCOT_HOME,
 ) {

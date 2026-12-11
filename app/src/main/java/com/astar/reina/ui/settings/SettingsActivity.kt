@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -63,6 +64,7 @@ import com.astar.reina.data.settings.Secret
 import com.astar.reina.domain.QuotaPeriod
 import com.astar.reina.domain.QuotaStatus
 import com.astar.reina.domain.model.AppSettings
+import com.astar.reina.domain.model.HomeBackgroundRotation
 import com.astar.reina.domain.model.MascotLevel
 import com.astar.reina.domain.model.ProviderId
 import com.astar.reina.domain.model.SearchEngine
@@ -125,6 +127,16 @@ private fun SettingsScreen(vm: SettingsViewModel, s: AppSettings, onClose: () ->
                     s.autoHideToolbar,
                     vm::setAutoHideToolbar,
                 )
+            }
+
+            Section("Inicio") {
+                Text("Fondo de la pantalla de inicio", style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+                // FlowRow: en pantallas estrechas los cuatro chips no caben en una fila.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HomeBackgroundRotation.entries.forEach { r ->
+                        FilterChip(selected = r == s.homeBackground, onClick = { vm.setHomeBackground(r) }, label = { Text(r.label) })
+                    }
+                }
             }
 
             Section("Mascota") {

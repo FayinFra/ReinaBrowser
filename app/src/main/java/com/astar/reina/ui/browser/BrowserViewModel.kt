@@ -1,5 +1,7 @@
 package com.astar.reina.ui.browser
 
+import com.astar.reina.domain.model.HomeBackgroundRotation
+import com.astar.reina.ui.home.HomeBackgroundPicker
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.webkit.WebResourceRequest
@@ -113,6 +115,25 @@ class BrowserTab internal constructor(val id: Long, initial: BrowserUiState, val
 }
 
 class BrowserViewModel(private val container: AppContainer) : ViewModel() {
+    // ---------- Fondo de la pantalla de inicio ----------
+
+    val homeBackgrounds get() = container.homeBackgrounds
+    private var lastHomeBackground: Int? = null
+
+    /** Fondo que toca ahora en el inicio según [rotation], o null (sin fondos o desactivado). */
+    fun pickHomeBackground(rotation: HomeBackgroundRotation): String? {
+        val names = homeBackgrounds.names
+        val localSeconds = java.time.LocalDateTime.now().toEpochSecond(java.time.ZoneOffset.UTC)
+        val index = HomeBackgroundPicker.pick(
+            count = names.size,
+            rotation = rotation,
+            period = HomeBackgroundPicker.periodOf(rotation, localSeconds),
+            previous = lastHomeBackground,
+        ) ?: return null
+        lastHomeBackground = index
+        return names[index]
+    }
+
 
     val settings: StateFlow<AppSettings> =
         container.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())

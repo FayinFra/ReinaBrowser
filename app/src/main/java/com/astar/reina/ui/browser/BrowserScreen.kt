@@ -5,7 +5,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.speech.RecognizerIntent
+import android.view.View
 import android.view.ViewGroup
+import com.astar.reina.domain.model.HomeBackgroundRotation
+import com.astar.reina.ui.home.HomeWallpaper
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -300,11 +303,20 @@ fun BrowserScreen(vm: BrowserViewModel) {
         else -> navBarInset
     }
 
+    // Fondo del inicio: se elige cada vez que aparece el inicio (o cambia el ajuste).
+    var homeBackground by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.showHome, settings.homeBackground) {
+        if (state.showHome) homeBackground = vm.pickHomeBackground(settings.homeBackground)
+    }
+    val wallpaper = homeBackground.takeIf { state.showHome && settings.homeBackground != HomeBackgroundRotation.OFF }
+
     Box(Modifier.fillMaxSize()) {
+        // Detrás de todo, también de la barra inferior.
+        if (wallpaper != null) HomeWallpaper(vm.homeBackgrounds, wallpaper)
         Box(
             Modifier
                 .fillMaxSize()
-                .background(colors.background)
+                .then(if (wallpaper != null) Modifier else Modifier.background(colors.background))
                 .imePadding()
         ) {
             Box(Modifier.fillMaxSize().padding(bottom = pageBottom)) {
@@ -313,6 +325,8 @@ fun BrowserScreen(vm: BrowserViewModel) {
                         AndroidView(
                             factory = { webView.also { (it.parent as? ViewGroup)?.removeView(it) } },
                             modifier = Modifier.fillMaxSize().statusBarsPadding(),
+                            // Con el fondo del inicio, la página de detrás no debe asomar.
+                            update = { it.visibility = if (wallpaper != null) View.INVISIBLE else View.VISIBLE },
                         )
                     }
                 }
@@ -334,6 +348,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                         onMoveBookmark = { b, delta -> vm.moveBookmark(b.id, delta) },
                         onEditBookmarks = { showBookmarksEditor = true },
                         onModelClick = { vm.requestModels(setOf(it)) },
+                        overWallpaper = wallpaper != null,
                     )
                 }
                 if (settings.mascotLevel != MascotLevel.OFF) {
