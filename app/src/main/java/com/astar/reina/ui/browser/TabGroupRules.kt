@@ -1,14 +1,26 @@
 package com.astar.reina.ui.browser
 
+import java.text.Normalizer
+
 /** Grupo de pestañas con nombre y color (ARGB) elegidos por el usuario. */
 data class TabGroup(val id: Long, val name: String, val color: Int)
 
-/** Qué pestañas muestra el selector. */
-sealed interface TabFilter {
-    data object All : TabFilter
-    data object Ungrouped : TabFilter
-    data class Group(val id: Long) : TabFilter
+/** Tarjeta de la pantalla principal del selector: una pestaña suelta o un grupo entero. */
+sealed interface TabItem {
+    data class Single(val tabId: Long) : TabItem
+    data class Group(val group: TabGroup, val tabIds: List<Long>) : TabItem
+
+    operator fun contains(tabId: Long): Boolean = when (this) {
+        is Single -> this.tabId == tabId
+        is Group -> tabId in tabIds
+    }
 }
+
+/** Mosaico de una tarjeta de grupo: las pestañas que se ven y cuántas quedan en el «+N» (0 = sin él). */
+data class GroupMosaic(val shown: List<Long>, val extra: Int)
+
+/** Texto de una pestaña en el que se busca. */
+data class TabText(val id: Long, val title: String, val url: String)
 
 enum class GroupNameError { EMPTY, TOO_LONG, DUPLICATE }
 
@@ -72,20 +84,81 @@ object TabGroupRules {
         return GroupAssignment(arrange(newOrder, newGroupOf), newGroupOf.filterKeys { it in order })
     }
 
+    /**
+     * Posición de una pestaña nueva del grupo [group] (null = sin grupo) abierta desde [opener]:
+     * junto a la que la abrió, después de sus otras hijas ([openerOf]). Si la que la abrió no es
+     * de ese grupo, al final del grupo, para que ni ella ni el grupo salten de sitio. Sin
+     * [opener], al final de todas.
+     */
+    fun insertionIndex(
+        order: List<Long>,
+        groupOf: Map<Long, Long>,
+        openerOf: Map<Long, Long>,
+        opener: Long?,
+        group: Long?,
+    ): Int {
+        if (group != null && opener?.let(groupOf::get) != group) {
+            val last = order.indexOfLast { groupOf[it] == group }
+            if (last >= 0) return last + 1
+        }
+        val index = order.indexOf(opener ?: return order.size)
+        if (index < 0) return order.size
+        var i = index + 1
+        while (i < order.size && openerOf[order[i]] == opener) i++
+        return i
+    }
+
     /** Grupos que aún tienen alguna pestaña. */
     fun pruneEmpty(groups: List<TabGroup>, groupOf: Map<Long, Long>): List<TabGroup> {
         val used = groupOf.values.toSet()
         return groups.filter { it.id in used }
     }
 
-    /** Pestañas que muestra [filter], en el orden global. */
-    fun visible(order: List<Long>, groupOf: Map<Long, Long>, filter: TabFilter): List<Long> = when (filter) {
-        TabFilter.All -> order
-        TabFilter.Ungrouped -> order.filter { groupOf[it] == null }
-        is TabFilter.Group -> order.filter { groupOf[it] == filter.id }
+    /** Tarjetas de la pantalla principal, en el orden global: cada grupo ocupa una sola. */
+    fun items(order: List<Long>, groupOf: Map<Long, Long>, groups: List<TabGroup>): List<TabItem> {
+        val byId = groups.associateBy { it.id }
+        val members = order.groupBy { groupOf[it] }
+        val emitted = HashSet<Long>()
+        return order.mapNotNull { id ->
+            val group = groupOf[id]?.let(byId::get)
+            when {
+                group == null -> TabItem.Single(id)
+                emitted.add(group.id) -> TabItem.Group(group, members.getValue(group.id))
+                else -> null
+            }
+        }
     }
 
-    /** El filtro de un grupo que ya no existe vuelve a «Todas». */
-    fun resolveFilter(filter: TabFilter, groups: List<TabGroup>): TabFilter =
-        if (filter is TabFilter.Group && groups.none { it.id == filter.id }) TabFilter.All else filter
+    /** Hasta [MOSAIC_CELLS] pestañas se ven todas; con más, el último hueco es el «+N». */
+    fun mosaic(tabIds: List<Long>): GroupMosaic =
+        if (tabIds.size <= MOSAIC_CELLS) GroupMosaic(tabIds, 0)
+        else GroupMosaic(tabIds.take(MOSAIC_CELLS - 1), tabIds.size - (MOSAIC_CELLS - 1))
+
+    /**
+     * Pestañas cuyo título o dirección contiene todas las palabras de [query], sin distinguir
+     * mayúsculas ni acentos. El «https://» no cuenta como dirección.
+     */
+    fun search(tabs: List<TabText>, query: String): List<Long> {
+        val words = fold(query).split(' ').filter { it.isNotEmpty() }
+        return tabs.filter { tab ->
+            val text = fold(tab.title + " " + tab.url.substringAfter("://"))
+            words.all { it in text }
+        }.map { it.id }
+    }
+
+    private fun fold(text: String): String =
+        Normalizer.normalize(cleanName(text), Normalizer.Form.NFD).replace(DIACRITICS, "").lowercase()
+
+    /**
+     * Devuelve la pestaña cerrada [tabId] a la posición [index] que tenía y a su grupo [group]
+     * (null = sin grupo).
+     */
+    fun reopen(order: List<Long>, groupOf: Map<Long, Long>, tabId: Long, index: Int, group: Long?): GroupAssignment {
+        val newOrder = order.toMutableList().apply { add(index.coerceIn(0, size), tabId) }
+        val newGroupOf = if (group == null) groupOf - tabId else groupOf + (tabId to group)
+        return GroupAssignment(arrange(newOrder, newGroupOf), newGroupOf)
+    }
+
+    private const val MOSAIC_CELLS = 4
+    private val DIACRITICS = Regex("\\p{Mn}+")
 }

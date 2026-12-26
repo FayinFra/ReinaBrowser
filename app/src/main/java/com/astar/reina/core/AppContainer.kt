@@ -6,6 +6,7 @@ import com.astar.reina.data.image.AndroidImageRenderer
 import com.astar.reina.data.image.DiskRenderedImageStore
 import com.astar.reina.data.image.ImageBytesCache
 import com.astar.reina.data.image.ImageFetcher
+import com.astar.reina.data.image.TabThumbnailStore
 import com.astar.reina.data.langid.MlKitLanguageIdentifier
 import com.astar.reina.data.local.AppDatabase
 import com.astar.reina.data.local.BookmarkRepository
@@ -74,6 +75,7 @@ class AppContainer(context: Context) {
     val imageBytesCache by lazy { ImageBytesCache() }
     val imageFetcher by lazy { ImageFetcher(appContext, imageBytesCache) }
     val homeBackgrounds by lazy { com.astar.reina.data.image.HomeBackgroundStore(appContext) }
+    val tabThumbnails by lazy { TabThumbnailStore(appContext, appScope) }
     val ocrEngine by lazy { MlKitOcrEngine() }
     val ocrCache by lazy { RoomOcrCache(database.ocrCacheDao()) }
     val renderedImages by lazy { DiskRenderedImageStore(appContext) }

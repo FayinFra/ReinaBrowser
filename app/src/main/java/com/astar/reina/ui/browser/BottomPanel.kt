@@ -109,6 +109,8 @@ fun BottomPanel(
     tabCount: Int,
     actions: BottomPanelActions,
     modifier: Modifier = Modifier,
+    /** Tira de pestañas del grupo, de borde a borde sobre la dirección. */
+    groupStrip: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalReinaColors.current
     Surface(
@@ -117,19 +119,22 @@ fun BottomPanel(
         color = colors.panel,
         shadowElevation = 6.dp,
     ) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
-            if (!state.showHome && state.progress in 0..99) {
-                LinearProgressIndicator(
-                    progress = { state.progress / 100f },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(2.dp),
-                    color = colors.onAccent,
-                    trackColor = colors.card,
-                )
-                Spacer(Modifier.height(4.dp))
+        Column {
+            groupStrip?.invoke()
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+                if (!state.showHome && state.progress in 0..99) {
+                    LinearProgressIndicator(
+                        progress = { state.progress / 100f },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(2.dp),
+                        color = colors.onAccent,
+                        trackColor = colors.card,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+                AddressBar(state, actions)
+                Spacer(Modifier.height(6.dp))
+                NavRow(state, isBookmarked, autoTranslate, translateImages, adBlockHere, tabCount, actions)
             }
-            AddressBar(state, actions)
-            Spacer(Modifier.height(6.dp))
-            NavRow(state, isBookmarked, autoTranslate, translateImages, adBlockHere, tabCount, actions)
         }
     }
 }

@@ -78,13 +78,14 @@ class WebViewPool(
     /** Miniatura de lo que se ve ahora en la pestaña (para el selector). */
     fun captureThumbnail(tab: BrowserTab) {
         if (tab.state.value.showHome) {
-            tab.thumbnail.value = null
+            vm.onThumbnail(tab, null)
             return
         }
         val webView = entries[tab.id]?.webView ?: return
         val w = webView.width
         val h = webView.height
-        if (w <= 0 || h <= 0) return
+        // Aún sin contenido (recién creada): vale la miniatura anterior, no una en blanco.
+        if (w <= 0 || h <= 0 || webView.contentHeight == 0) return
         val scale = THUMB_WIDTH.toFloat() / w
         val bitmap = runCatching {
             Bitmap.createBitmap(THUMB_WIDTH, (h * scale).toInt().coerceAtLeast(1), Bitmap.Config.RGB_565).also { bmp ->
@@ -94,7 +95,12 @@ class WebViewPool(
                 webView.draw(canvas)
             }
         }.getOrNull() ?: return
-        tab.thumbnail.value = bitmap
+        vm.onThumbnail(tab, bitmap)
+    }
+
+    /** Guarda en [tab], que se va a cerrar, el historial de su WebView (la destruye [retain]). */
+    fun keepState(tab: BrowserTab) {
+        entries[tab.id]?.let { tab.savedWebState = saveState(it.webView) }
     }
 
     /** Guarda el historial de todas y las destruye (la Activity se va). */

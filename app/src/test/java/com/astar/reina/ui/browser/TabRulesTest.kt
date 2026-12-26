@@ -21,6 +21,19 @@ class TabRulesTest {
         assertEquals(3L, TabRules.nextActive(ids, closing = 2, active = 2, opener = 99))
     }
 
+    @Test fun closingActiveStaysInItsGroup() {
+        // La última del grupo {2, 3}: vuelve a la anterior del grupo, no a la siguiente ni a la que la abrió.
+        assertEquals(2L, TabRules.nextActive(ids, closing = 3, active = 3, opener = 1, group = setOf(2, 3)))
+        assertEquals(3L, TabRules.nextActive(ids, closing = 2, active = 2, opener = null, group = setOf(2, 3)))
+        // Entre las del grupo, la que la abrió tiene preferencia.
+        assertEquals(1L, TabRules.nextActive(ids, closing = 2, active = 2, opener = 1, group = setOf(1, 2, 3)))
+    }
+
+    @Test fun closingLastOfGroupFollowsGeneralRule() {
+        assertEquals(1L, TabRules.nextActive(ids, closing = 3, active = 3, opener = 1, group = setOf(3)))
+        assertEquals(4L, TabRules.nextActive(ids, closing = 3, active = 3, opener = null, group = setOf(3)))
+    }
+
     @Test fun closingLastTabLeavesNone() {
         assertNull(TabRules.nextActive(listOf(7L), closing = 7, active = 7, opener = null))
     }

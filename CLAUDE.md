@@ -102,7 +102,7 @@ com.astar.reina   (applicationId y namespace)
 │   ├── ocr/         MlKitOcrEngine, TilePlanner (franjas solapadas), RoomOcrCache
 │   ├── langid/      MlKitLanguageIdentifier
 │   ├── image/       AndroidImageRenderer, PixelAnalysis, FontFitter, ImageFormat, ImageFetcher,
-│   │                InterceptPolicy, HomeBackgroundStore, cachés
+│   │                InterceptPolicy, HomeBackgroundStore, TabThumbnailStore, cachés
 │   ├── adblock/     DomainBlocklist, NavigationGuard, AdBlocker
 │   ├── webbridge/   PageTranslationBridge, ImageTranslationQueue, RenderedImageServer
 │   └── provider/    TranslationProvider, MlKitProvider, MyMemoryProvider, AzureProvider,
@@ -110,7 +110,7 @@ com.astar.reina   (applicationId y namespace)
 ├── ui/
 │   ├── browser/     BrowserScreen, BrowserViewModel (pestañas), WebViewPool, TabSwitcher,
 │   │                GroupDialogs, TabRules, TabGroupRules, GroupColors, CosmeticFilter, BottomPanel,
-│   │                ToolbarAutoHide
+│   │                TabGroupStrip, ToolbarAutoHide
 │   ├── home/        HomeScreen, HomeWallpaper, HomeBackgroundPicker
 │   ├── bookmarks/, history/, settings/, about/, image/
 │   ├── mascot/      MascotBrain (comportamiento, lógica pura), ClimbPlanner (zigzag, lógica pura),
@@ -215,17 +215,28 @@ Reglas:
 - `BrowserViewModel` maneja una `BrowserTab` por pestaña, con su estado, su puente de traducción y su sitio.
 - Las WebViews viven en `WebViewPool`, con un máximo de 6 vivas (LRU). Las demás se hibernan con `saveState`, que conserva el historial, y se recrean al volver a ellas.
 - `ImageTranslationQueue` es compartida, con generaciones por pestaña y prioridad a la activa.
-- Las pestañas (URL, título y grupo) y los grupos se guardan en DataStore `tabs` (`TabStore`). Las miniaturas no se guardan.
+- Las pestañas (URL, título, grupo y clave de miniatura) y los grupos se guardan en DataStore `tabs` (`TabStore`).
+- Las miniaturas y los iconos de los sitios se guardan en la caché privada (`TabThumbnailStore`, `cacheDir/tab_thumbnails`), se borran al cerrar la pestaña y los huérfanos se limpian al arrancar. Las miniaturas se capturan al dejar la pestaña, abrir el selector o pausar la Activity; el icono se descarta al cambiar de sitio.
+- **Selector** (`TabSwitcher`), siempre en 2 columnas:
+  - pantalla principal: pestañas sueltas y grupos en el orden global; cada grupo es una sola tarjeta de su color con mosaico 2×2 («+N» si tiene más de 4 pestañas) y menú ⋮ (`TabGroupRules.items` y `mosaic`);
+  - al tocar un grupo se entra en él y **toda la pantalla lleva su color**, incluidas las barras del sistema; texto, iconos y borde de la pestaña activa usan el color de contraste. También al añadirle pestañas;
+  - buscador por título y dirección en todas las pestañas (`TabGroupRules.search`, sin distinguir mayúsculas ni acentos);
+  - «Atrás»: cancela la selección, sale del grupo, borra la búsqueda y, por último, cierra el selector.
+- **Tira del grupo** (`TabGroupStrip`), dentro de la barra inferior y sobre la dirección, con el color del grupo:
+  - solo si la pestaña activa está en un grupo; se oculta con la barra al desplazar y desaparece al escribir una dirección o con el teclado abierto;
+  - un icono por pestaña (sin icono, la inicial del sitio); la activa lleva un aro con ✕; «⌃» abre el selector dentro del grupo y «＋» crea una pestaña en él.
+- Al cerrar la pestaña activa se queda en su grupo mientras tenga otras (`TabRules.nextActive`).
+- **Deshacer:** cerrar una pestaña desde el selector o la tira avisa «Se cerró… · Deshacer» (solo la última). Vuelve a su posición y a su grupo, aunque este hubiera desaparecido, con el historial de su WebView. Cerrar con «Atrás» o «Cerrar todas» no lo ofrece.
 - **Grupos** (`TabGroupRules`, lógica pura):
   - nombre libre del usuario (sin vacíos ni duplicados, máximo 30 caracteres); una pestaña está en un grupo como máximo;
   - color por grupo (`GroupColors`, lógica pura): 6 pastel predefinidos (los del tema más un rosa; por defecto el primero libre) o uno personalizado con un selector propio en `Canvas` (saturación/brillo, tono y hexadecimal); el texto sobre el color se elige por contraste WCAG; se edita con «Editar grupo»;
   - las pestañas de un grupo se mantienen contiguas en el orden global;
   - eliminar un grupo no cierra sus pestañas: pasan a «Sin grupo»; un grupo sin pestañas desaparece solo;
-  - un enlace abierto en pestaña nueva hereda el grupo de su origen; «Nueva pestaña» desde el selector con un grupo filtrado entra en él; el «+» de la barra y los enlaces de otras apps no tienen grupo;
-  - en el selector, chips de filtro (Todas · Sin grupo · grupos) que siempre arrancan en «Todas»; pulsación larga en una tarjeta para añadir, mover o quitar.
+  - un enlace abierto en pestaña nueva hereda el grupo de su origen; «Nueva pestaña» desde dentro de un grupo entra en él, al final si la pestaña activa es de fuera (`TabGroupRules.insertionIndex`); el «+» de la barra y los enlaces de otras apps no tienen grupo;
+  - pulsación larga en la tarjeta de una pestaña para añadirla, moverla o quitarla.
 - Botones:
   - «+» abre una pestaña nueva;
-  - el contador abre el selector, en cuadrícula, con «Cerrar todas».
+  - el contador abre el selector, con «Cerrar todas» en su menú.
 - Enlaces de otras apps: abren una pestaña nueva, o usan la activa si está vacía.
 - `target=_blank` y `window.open`: abren una pestaña nueva solo tras un toque y si `NavigationGuard` lo permite; si no, aviso «Ventana emergente bloqueada · Abrir».
 - Pulsación larga en un enlace: abrir en una pestaña nueva en segundo plano (aviso «Ver»), copiar o compartir.
@@ -314,6 +325,8 @@ El trabajo se organizó en fases. Cada una se cerró con:
 | 8. Mascota | 15 estados y caminar, arrastre, menú, sueño con cobija, travesuras por nivel (helado, leer contigo y empujar la página), foto al guardar favorito, ajustes | 155 | Hecha |
 | 9. Mejoras | Imágenes más robustas (`InterceptPolicy`, reintentos, reevaluación por tamaño), barra inferior que se oculta, fondos del inicio | 176 | Hecha |
 | 10. Mascota exploradora | Trepar en zigzag, bajar en zigzag o de un salto, salir por un lado y asomarse por un borde | 189 | Hecha |
+| 11. Selector de pestañas | Grupos como tarjetas con mosaico, color del grupo a pantalla completa, buscador, «Deshacer» y miniaturas guardadas | 192 | Hecha |
+| 12. Tira del grupo | Pestañas del grupo en la barra inferior, cerrar sin salir del grupo, iconos de sitios guardados | 196 | Hecha |
 
 ### Pruebas por fase
 
@@ -412,6 +425,16 @@ El trabajo se organizó en fases. Cada una se cerró con:
   - `MascotBrainTest` (ampliación): explora solo en Juguetona y Traviesa y con sitio; zigzag hasta una pared, descanso y vuelta al rincón; subir más, bajar en zigzag o de un salto; Juguetona más bajo y una sola vez; asomarse en orden y por los dos lados; toque al asomarse; scroll, límite que baja y agarre estando arriba.
 - **Manuales (dispositivo físico, Android 15, 720×1600, con intervalos acortados en una compilación temporal):** zigzag e inclinación al trepar en el inicio, descanso en la pared, subir más, bajada en zigzag, salto con sorpresa, sueño al terminar; salir por la izquierda y asomarse por el borde derecho con el corte pegado al borde.
 - **Pendiente:** ver en el dispositivo el asomarse por el borde izquierdo (volteado) y explorar sobre una página.
+
+**Fase 11**
+- **Unitarias:** `TabGroupRulesTest` (ampliación): una tarjeta por grupo en el orden global, mosaico con «+N», búsqueda sin acentos ni mayúsculas, pestaña reabierta en su posición y su grupo.
+- **Manuales (dispositivo físico, Android 15, 720×1600):** grupo de 5 con mosaico y «+2»; color pastel y oscuro personalizado a pantalla completa; miniaturas, grupo y color tras reiniciar la app; búsqueda con el teclado abierto; cerrar la pestaña activa y deshacer; vaciar un grupo y recuperarlo con «Deshacer».
+- **Pendiente:** muchas pestañas y grupos a la vez en uso real.
+
+**Fase 12**
+- **Unitarias:** `TabRulesTest` (ampliación): al cerrar la activa se queda en su grupo; la última del grupo sigue la regla general. `TabGroupRulesTest` (ampliación): posición de una pestaña nueva, desde dentro y desde fuera del grupo.
+- **Manuales (dispositivo físico, Android 15, 720×1600):** cambiar, crear, cerrar y deshacer desde la tira; abrir el grupo con «⌃»; tira oculta con el teclado de la dirección y al desplazar, y deslizable con 8 pestañas; herencia del grupo por enlace `_blank`, `window.open` y segundo plano; iconos tras forzar el cierre.
+- **Pendiente:** cierre de la última del grupo desde la tira.
 
 **Pendiente general:** webtoons reales probados en m.webtoons.com (texto de imágenes traducido); falla un globo cuya primera línea va en negrita: no se une a la segunda («YOU SHOULD / Cabeza a casa»).
 

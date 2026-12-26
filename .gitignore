@@ -23,3 +23,6 @@ keystore.properties
 /Inspiracion/Nosotros.jpeg
 # Python
 __pycache__/
+
+# Capturas de otros navegadores (contienen datos personales)
+/Inspiracion/*brave*.jpeg

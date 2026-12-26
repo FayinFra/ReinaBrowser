@@ -46,6 +46,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.util.UUID
+import kotlinx.coroutines.channels.BufferOverflow
 import com.astar.reina.domain.model.MascotLevel
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -88,11 +90,29 @@ data class AdBlockConfig(val enabled: Boolean = true, val exempt: Set<String> = 
 /** Cargar [url] en la WebView de la pestaña [tabId] (que ya existe). */
 data class TabLoad(val tabId: Long, val url: String)
 
+/** Pestaña recién cerrada desde el selector: lo necesario para «Deshacer». */
+class ClosedTab internal constructor(
+    internal val tab: BrowserTab,
+    internal val index: Int,
+    internal val group: TabGroup?,
+    internal val groupIndex: Int,
+    /** Si era la activa, la pestaña que ocupó su lugar. */
+    internal val replacedBy: Long?,
+    /** Pestaña vacía que se abrió porque la cerrada era la última. */
+    internal val placeholderId: Long?,
+)
+
 /**
  * Una pestaña. No guarda la WebView (vive en la UI, ver [WebViewPool]); sí su estado, su puente
  * de traducción y, si se hibernó, el historial de la WebView.
  */
-class BrowserTab internal constructor(val id: Long, initial: BrowserUiState, val openerId: Long?) {
+class BrowserTab internal constructor(
+    val id: Long,
+    initial: BrowserUiState,
+    val openerId: Long?,
+    /** Nombre de su miniatura en disco; a diferencia de [id], se conserva entre arranques. */
+    internal val thumbnailKey: String = UUID.randomUUID().toString(),
+) {
     internal val mutableState = MutableStateFlow(initial)
     val state: StateFlow<BrowserUiState> = mutableState.asStateFlow()
 
@@ -186,6 +206,14 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
     /** La UI captura la miniatura de la pestaña que deja de verse. */
     var onBeforeTabSwitch: ((BrowserTab) -> Unit)? = null
 
+    /** La UI guarda el historial de la WebView de una pestaña que se cierra, por si se deshace. */
+    var onBeforeTabClose: ((BrowserTab) -> Unit)? = null
+
+    private val _tabClosed = MutableSharedFlow<ClosedTab>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Pestaña cerrada desde el selector (aviso «Deshacer», solo para la última). */
+    val tabClosed: SharedFlow<ClosedTab> = _tabClosed.asSharedFlow()
+
     private var persistJob: Job? = null
 
     // ---------- Traducción e imágenes ----------
@@ -239,8 +267,9 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         val saved = container.tabStore.load()
         val restoredTabs = saved?.tabs?.map { t ->
             val hasPage = t.url.isNotBlank()
-            createTab(BrowserUiState(showHome = !hasPage, hasPage = hasPage, url = t.url, title = t.title), opener = null)
+            createTab(BrowserUiState(showHome = !hasPage, hasPage = hasPage, url = t.url, title = t.title), opener = null, thumbnailKey = t.thumbnailKey)
         }.orEmpty()
+        container.tabThumbnails.retain(restoredTabs.map { it.thumbnailKey }.toSet())
         if (restoredTabs.isEmpty()) {
             val first = createTab(BrowserUiState(), opener = null)
             _tabs.value = listOf(first)
@@ -256,12 +285,22 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
             setActive(restoredTabs[saved.activeIndex.coerceIn(0, restoredTabs.lastIndex)])
         }
         restored = true
+        viewModelScope.launch {
+            restoredTabs.filter { it.state.value.hasPage }.forEach { t ->
+                // Si entretanto se capturó una nueva, vale la nueva.
+                container.tabThumbnails.load(t.thumbnailKey)?.let { t.thumbnail.compareAndSet(null, it) }
+                container.tabThumbnails.loadIcon(t.thumbnailKey)?.let { t.favicon.compareAndSet(null, it) }
+            }
+        }
         pendingExternal.forEach(::openExternal)
         pendingExternal.clear()
     }
 
-    private fun createTab(initial: BrowserUiState, opener: Long?): BrowserTab {
-        val tab = BrowserTab(nextTabId++, initial.copy(translationSupported = translationSupported), opener)
+    private fun createTab(initial: BrowserUiState, opener: Long?, thumbnailKey: String? = null): BrowserTab {
+        val tab = BrowserTab(
+            nextTabId++, initial.copy(translationSupported = translationSupported), opener,
+            thumbnailKey ?: UUID.randomUUID().toString(),
+        )
         tab.bridge = PageTranslationBridge(
             owner = tab.id,
             batchUseCase = container.translateBatch,
@@ -302,13 +341,8 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         val initial = if (url == null) BrowserUiState() else BrowserUiState(showHome = false, hasPage = true, url = url)
         val tab = createTab(initial, opener)
         val list = _tabs.value
-        val index = opener?.let { o -> list.indexOfFirst { it.id == o } }?.takeIf { it >= 0 }
-        // Junto a la pestaña que la abrió (después de sus otras hijas), o al final.
-        val insertAt = if (index == null) list.size else {
-            var i = index + 1
-            while (i < list.size && list[i].openerId == opener) i++
-            i
-        }
+        val openerOf = buildMap { list.forEach { t -> t.openerId?.let { put(t.id, it) } } }
+        val insertAt = TabGroupRules.insertionIndex(list.map { it.id }, _groupOf.value, openerOf, opener, group)
         val groupOf = if (group != null && _groups.value.any { it.id == group }) _groupOf.value + (tab.id to group) else _groupOf.value
         commitTabs(list.toMutableList().apply { add(insertAt, tab) }, groupOf)
         if (url != null) noteUserNavigation()
@@ -320,13 +354,28 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         tab(id)?.let(::setActive)
     }
 
-    fun closeTab(id: Long) {
+    /** Miniatura nueva de [tab] (null = está en el inicio): se muestra y se guarda en disco. */
+    fun onThumbnail(tab: BrowserTab, bitmap: Bitmap?) {
+        tab.thumbnail.value = bitmap
+        if (bitmap != null) container.tabThumbnails.save(tab.thumbnailKey, bitmap)
+        else container.tabThumbnails.delete(tab.thumbnailKey)
+    }
+
+    /** Cierra la pestaña; con [undoable] avisa por [tabClosed] para ofrecer «Deshacer». */
+    fun closeTab(id: Long, undoable: Boolean = false) {
         val tab = tab(id) ?: return
         val list = _tabs.value
         val current = active ?: tab
-        val next = TabRules.nextActive(list.map { it.id }, id, current.id, tab.openerId)
+        val groupId = _groupOf.value[id]
+        val groupIndex = _groups.value.indexOfFirst { it.id == groupId }
+        val group = _groups.value.getOrNull(groupIndex)
+        if (undoable) onBeforeTabClose?.invoke(tab)
+        val mates = if (groupId == null) emptySet() else _groupOf.value.filterValues { it == groupId }.keys
+        val next = TabRules.nextActive(list.map { it.id }, id, current.id, tab.openerId, mates)
         tab.bridge.detach()
         imageQueue.removeOwner(id)
+        container.tabThumbnails.delete(tab.thumbnailKey)
+        container.tabThumbnails.deleteIcon(tab.thumbnailKey)
         commitTabs(list - tab, _groupOf.value - id)
         if (next == null) {
             val fresh = createTab(BrowserUiState(), opener = null)
@@ -339,12 +388,47 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         } else {
             schedulePersist()
         }
+        if (undoable) {
+            _tabClosed.tryEmit(
+                ClosedTab(
+                    tab, list.indexOf(tab), group, groupIndex,
+                    replacedBy = active?.id?.takeIf { current.id == id },
+                    placeholderId = if (next == null) active?.id else null,
+                ),
+            )
+        }
+    }
+
+    /** «Deshacer»: la pestaña vuelve a su sitio y a su grupo (que se recupera si desapareció con ella). */
+    fun reopenTab(closed: ClosedTab) {
+        val tab = closed.tab
+        if (tab(tab.id) != null) return
+        val group = closed.group
+        if (group != null && _groups.value.none { it.id == group.id } &&
+            TabGroupRules.validateName(group.name, _groups.value) == null
+        ) {
+            _groups.value = _groups.value.toMutableList().apply { add(closed.groupIndex.coerceIn(0, size), group) }
+        }
+        val list = _tabs.value.filterNot { it.id == closed.placeholderId && !it.state.value.hasPage }
+        val result = TabGroupRules.reopen(
+            list.map { it.id }, _groupOf.value, tab.id, closed.index,
+            group?.id?.takeIf { id -> _groups.value.any { it.id == id } },
+        )
+        val byId = (list + tab).associateBy { it.id }
+        commitTabs(result.order.map(byId::getValue), result.groupOf)
+        tab.bridge.setDefaultImages(settings.value.translateImages)
+        tab.thumbnail.value?.let { container.tabThumbnails.save(tab.thumbnailKey, it) }
+        tab.favicon.value?.let { container.tabThumbnails.saveIcon(tab.thumbnailKey, compressIcon(it)) }
+        // Vuelve a ser la activa solo si el usuario no eligió otra entretanto.
+        if (closed.replacedBy != null && closed.replacedBy == active?.id) setActive(tab)
     }
 
     fun closeAllTabs() {
         _tabs.value.forEach {
             it.bridge.detach()
             imageQueue.removeOwner(it.id)
+            container.tabThumbnails.delete(it.thumbnailKey)
+            container.tabThumbnails.deleteIcon(it.thumbnailKey)
         }
         val fresh = createTab(BrowserUiState(), opener = null)
         commitTabs(listOf(fresh), emptyMap())
@@ -435,7 +519,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
                 tabs = list.map { t ->
                     val s = t.state.value
                     val group = _groupOf.value[t.id]
-                    if (s.hasPage) SavedTab(s.url, s.title, group) else SavedTab("", "", group)
+                    if (s.hasPage) SavedTab(s.url, s.title, group, t.thumbnailKey) else SavedTab("", "", group, t.thumbnailKey)
                 },
                 activeIndex = list.indexOf(active).coerceAtLeast(0),
                 groups = _groups.value.map { SavedGroup(it.id, it.name, it.color) },
@@ -474,7 +558,13 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
 
     fun onPageStarted(tabId: Long, url: String) {
         val tab = tab(tabId) ?: return
-        tab.pageSite = Sites.siteOf(url)
+        val site = Sites.siteOf(url)
+        if (site != tab.pageSite) {
+            // Otro sitio: su icono llegará con la página; el anterior ya no vale.
+            tab.favicon.value = null
+            container.tabThumbnails.deleteIcon(tab.thumbnailKey)
+        }
+        tab.pageSite = site
         val auto = settings.value.autoTranslate
         tab.bridge.setDefaultMode(auto)
         tab.mutableState.update {
@@ -806,6 +896,8 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val png = withContext(Dispatchers.Default) { compressIcon(icon) }
             tab.lastIcon = url to png
+            // Si entretanto se cerró la pestaña o cambió de sitio, no se guarda.
+            if (tab.favicon.value === icon && tab(tabId) != null) container.tabThumbnails.saveIcon(tab.thumbnailKey, png)
             if (isBookmarked(url, bookmarks.value)) container.bookmarks.updateIcon(url, png)
         }
     }

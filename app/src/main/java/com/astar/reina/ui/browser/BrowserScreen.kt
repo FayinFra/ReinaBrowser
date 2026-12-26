@@ -39,6 +39,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +76,7 @@ import androidx.compose.foundation.layout.isImeVisible
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.onEach
 import androidx.compose.runtime.snapshotFlow
 import android.os.SystemClock
@@ -123,18 +125,34 @@ fun BrowserScreen(vm: BrowserViewModel) {
         }
     }
 
+    // collectLatest: al cerrar varias seguidas, el aviso de la última sustituye al anterior.
+    LaunchedEffect(Unit) {
+        vm.tabClosed.collectLatest { closed ->
+            val result = snackbar.showSnackbar(
+                message = "Se cerró «${tabTitle(closed.tab.state.value).let { if (it.length > 40) it.take(39).trimEnd() + "…" else it }}»",
+                actionLabel = "Deshacer",
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) vm.reopenTab(closed)
+        }
+    }
+
     var linkMenu by remember { mutableStateOf<String?>(null) }
     var showTabs by rememberSaveable { mutableStateOf(false) }
+    // Grupo en el que se abre el selector (null = pantalla principal).
+    var tabsGroup by remember { mutableStateOf<Long?>(null) }
 
     val pool = remember { WebViewPool(context, vm) { linkMenu = it } }
     DisposableEffect(pool) {
         vm.onBeforeTabSwitch = pool::captureThumbnail
+        vm.onBeforeTabClose = pool::keepState
         onDispose {
             vm.onBeforeTabSwitch = null
+            vm.onBeforeTabClose = null
             pool.saveAndDestroyAll()
         }
     }
-    PoolLifecycle(pool)
+    PoolLifecycle(pool, onPause = { vm.activeTab.value?.let(pool::captureThumbnail) })
     val scrolls = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     val pagePusher = remember(pool) { PagePusher(pool::activeWebView) }
     // La foto de la mascota espera a que se cierre el aviso «Añadido a favoritos», que la taparía.
@@ -205,7 +223,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
     }
     LaunchedEffect(barHeight) { autoHide.height = barHeight.toFloat() }
     val pageFullHeight = barOffset > 0f
-    LaunchedEffect(pageFullHeight) { autoHide.onPageResized(SystemClock.uptimeMillis()) }
+    LaunchedEffect(pageFullHeight, barHeight) { autoHide.onPageResized(SystemClock.uptimeMillis()) }
     LaunchedEffect(tabs) { pool.retain(tabs.map { it.id }.toSet()) }
     LaunchedEffect(adBlock) { pool.applyCosmetic(adBlock) }
     LaunchedEffect(Unit) { vm.loads.collect { load -> pool.peek(load.tabId)?.loadUrl(load.url) } }
@@ -232,6 +250,10 @@ fun BrowserScreen(vm: BrowserViewModel) {
         barJob[0] = barScope.launch { slideBar(to) }
     }
     LaunchedEffect(tab?.id, state.url) { showBar() }
+
+    // Tira del grupo de la pestaña activa; con el teclado abierto se quita para dejar sitio.
+    val stripGroup = tab?.let { t -> groupOf[t.id] }?.let { id -> tabGroups.firstOrNull { it.id == id } }
+        ?.takeUnless { addressEditing || imeVisible && !barForcedHidden }
 
     val voiceIntent = remember {
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -276,6 +298,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
         onNewTab = { vm.newTab(group = null) },
         onShowTabs = {
             tab?.let(pool::captureThumbnail)
+            tabsGroup = null
             showTabs = true
         },
         onReturnToPage = vm::returnToPage,
@@ -406,6 +429,23 @@ fun BrowserScreen(vm: BrowserViewModel) {
                     .onSizeChanged { barHeight = it.height }
                     .offset { IntOffset(0, barOffset.roundToInt()) }
                     .navigationBarsPadding(),
+                groupStrip = stripGroup?.let { group ->
+                    {
+                        TabGroupStrip(
+                            group = group,
+                            tabs = tabs.filter { groupOf[it.id] == group.id },
+                            activeId = tab?.id,
+                            onSelect = vm::selectTab,
+                            onClose = { vm.closeTab(it, undoable = true) },
+                            onOpenGroup = {
+                                tab?.let(pool::captureThumbnail)
+                                tabsGroup = group.id
+                                showTabs = true
+                            },
+                            onNewTab = { vm.newTab(group = group.id) },
+                        )
+                    }
+                },
             )
         }
 
@@ -417,7 +457,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                 groups = tabGroups,
                 groupOf = groupOf,
                 onSelect = { vm.selectTab(it); showTabs = false },
-                onClose = vm::closeTab,
+                onClose = { vm.closeTab(it, undoable = true) },
                 onNewTab = { group -> vm.newTab(group = group); showTabs = false },
                 onCloseAll = { vm.closeAllTabs(); showTabs = false },
                 onDismiss = { showTabs = false },
@@ -428,8 +468,9 @@ fun BrowserScreen(vm: BrowserViewModel) {
                     remove = { vm.removeFromGroup(listOf(it)) },
                     delete = vm::deleteGroup,
                 ),
+                initialGroup = tabsGroup,
             )
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 88.dp))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 88.dp))
         }
     }
 
@@ -502,13 +543,17 @@ private fun ImproveBanner(improving: Boolean, provider: String, onCancel: () -> 
 
 /** Pausa/reanuda la WebView visible con la Activity. Las WebViews las destruye el [WebViewPool]. */
 @Composable
-private fun PoolLifecycle(pool: WebViewPool) {
+private fun PoolLifecycle(pool: WebViewPool, onPause: () -> Unit) {
+    val currentOnPause by rememberUpdatedState(onPause)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, pool) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> pool.onActivityResume()
-                Lifecycle.Event.ON_PAUSE -> pool.onActivityPause()
+                Lifecycle.Event.ON_PAUSE -> {
+                    currentOnPause() // miniatura al día por si el sistema cierra la app
+                    pool.onActivityPause()
+                }
                 else -> Unit
             }
         }

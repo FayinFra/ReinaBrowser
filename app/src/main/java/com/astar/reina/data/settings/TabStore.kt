@@ -11,15 +11,18 @@ import org.json.JSONObject
 
 private val Context.tabsStore by preferencesDataStore(name = "tabs")
 
-/** Pestaña guardada: dirección y título (vacíos = «Nueva pestaña») y su grupo, si tiene. */
-data class SavedTab(val url: String, val title: String, val group: Long? = null)
+/**
+ * Pestaña guardada: dirección y título (vacíos = «Nueva pestaña»), su grupo, si tiene, y la clave
+ * de su miniatura en disco (null en datos anteriores a las miniaturas guardadas).
+ */
+data class SavedTab(val url: String, val title: String, val group: Long? = null, val thumbnailKey: String? = null)
 
 /** Grupo guardado; [color] es ARGB (null en datos anteriores a los colores). */
 data class SavedGroup(val id: Long, val name: String, val color: Int? = null)
 
 data class SavedTabs(val tabs: List<SavedTab>, val activeIndex: Int, val groups: List<SavedGroup> = emptyList())
 
-/** Pestañas abiertas y sus grupos, para restaurarlos al volver a abrir la app. Solo URL y título. */
+/** Pestañas abiertas y sus grupos, para restaurarlos al volver a abrir la app. Las miniaturas van aparte, en disco. */
 class TabStore(context: Context) {
     private val store = context.applicationContext.tabsStore
 
@@ -40,7 +43,7 @@ class TabStore(context: Context) {
         val tabs = (0 until array.length()).mapNotNull { i ->
             val o = array.optJSONObject(i) ?: return@mapNotNull null
             val group = if (o.has("group")) o.getLong("group").takeIf { it in groupIds } else null
-            SavedTab(o.optString("url"), o.optString("title"), group)
+            SavedTab(o.optString("url"), o.optString("title"), group, o.optString("thumb").ifEmpty { null })
         }
         if (tabs.isEmpty()) null else SavedTabs(tabs, (prefs[ACTIVE] ?: 0).coerceIn(0, tabs.lastIndex), groups)
     }.getOrNull()
@@ -50,6 +53,7 @@ class TabStore(context: Context) {
         saved.tabs.forEach { t ->
             val o = JSONObject().put("url", t.url).put("title", t.title)
             if (t.group != null) o.put("group", t.group)
+            if (t.thumbnailKey != null) o.put("thumb", t.thumbnailKey)
             array.put(o)
         }
         val groups = JSONArray()

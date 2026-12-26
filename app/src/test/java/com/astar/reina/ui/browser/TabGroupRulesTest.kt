@@ -56,21 +56,72 @@ class TabGroupRulesTest {
         assertEquals(listOf(recetas), TabGroupRules.pruneEmpty(listOf(lectura, recetas), result.groupOf))
     }
 
-    @Test fun emptyGroupDisappearsAndFilterFallsBack() {
+    @Test fun emptyGroupDisappears() {
         val groupOf = mapOf(1L to 10L)
         val afterClose = groupOf - 1L
         val groups = TabGroupRules.pruneEmpty(listOf(lectura, recetas), afterClose)
         assertEquals(emptyList<TabGroup>(), groups)
-        assertEquals(TabFilter.All, TabGroupRules.resolveFilter(TabFilter.Group(10), groups))
-        assertEquals(TabFilter.Ungrouped, TabGroupRules.resolveFilter(TabFilter.Ungrouped, groups))
     }
 
-    @Test fun filtersVisibleTabs() {
-        val order = listOf(1L, 2L, 3L)
-        val groupOf = mapOf(2L to 10L)
-        assertEquals(order, TabGroupRules.visible(order, groupOf, TabFilter.All))
-        assertEquals(listOf(1L, 3L), TabGroupRules.visible(order, groupOf, TabFilter.Ungrouped))
-        assertEquals(listOf(2L), TabGroupRules.visible(order, groupOf, TabFilter.Group(10)))
+    @Test fun eachGroupIsOneItemInGlobalOrder() {
+        val groupOf = mapOf(2L to 10L, 3L to 10L, 5L to 20L)
+        val items = TabGroupRules.items(listOf(1, 2, 3, 4, 5), groupOf, listOf(recetas, lectura))
+        assertEquals(
+            listOf(TabItem.Single(1), TabItem.Group(lectura, listOf(2, 3)), TabItem.Single(4), TabItem.Group(recetas, listOf(5))),
+            items,
+        )
+        assertEquals(1, items.indexOfFirst { 3L in it })
+        // Un grupo desconocido no hace desaparecer la pestaña.
+        assertEquals(listOf(TabItem.Single(1)), TabGroupRules.items(listOf(1), mapOf(1L to 99L), listOf(lectura)))
+    }
+
+    @Test fun mosaicShowsFourOrThreePlusRest() {
+        assertEquals(GroupMosaic(listOf(1), 0), TabGroupRules.mosaic(listOf(1)))
+        assertEquals(GroupMosaic(listOf(1, 2, 3, 4), 0), TabGroupRules.mosaic(listOf(1, 2, 3, 4)))
+        assertEquals(GroupMosaic(listOf(1, 2, 3), 2), TabGroupRules.mosaic(listOf(1, 2, 3, 4, 5)))
+    }
+
+    @Test fun searchIgnoresCaseAccentsAndScheme() {
+        val tabs = listOf(
+            TabText(1, "Pan de plátano fácil", "https://recetas.example/pan"),
+            TabText(2, "Episode 12", "https://www.webtoons.com/en/romance"),
+            TabText(3, "신의 탑", "https://comic.naver.com/list"),
+        )
+        assertEquals(listOf(1L), TabGroupRules.search(tabs, "PLATANO pan"))
+        assertEquals(listOf(2L), TabGroupRules.search(tabs, " webtoons  12 "))
+        assertEquals(listOf(3L), TabGroupRules.search(tabs, "신의"))
+        assertEquals(emptyList<Long>(), TabGroupRules.search(tabs, "https"))
+        assertEquals(emptyList<Long>(), TabGroupRules.search(tabs, "platano webtoons"))
+    }
+
+    @Test fun reopenRestoresPositionAndGroup() {
+        val groupOf = mapOf(2L to 10L, 4L to 10L)
+        val inGroup = TabGroupRules.reopen(listOf(1, 2, 4, 5), groupOf, tabId = 3, index = 2, group = 10)
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), inGroup.order)
+        assertEquals(10L, inGroup.groupOf[3L])
+        // Se cerraron otras entretanto: el índice ya no existe.
+        val atEnd = TabGroupRules.reopen(listOf(1), emptyMap(), tabId = 3, index = 7, group = null)
+        assertEquals(listOf(1L, 3L), atEnd.order)
+        assertNull(atEnd.groupOf[3L])
+    }
+
+    @Test fun newTabInGroupFromOutsideGoesToItsEnd() {
+        val order = listOf(1L, 2L, 3L, 4L)
+        val groupOf = mapOf(2L to 10L, 3L to 10L)
+        // Desde la 1 (sin grupo, antes del grupo) y desde la 4 (después): siempre tras la 3.
+        assertEquals(3, TabGroupRules.insertionIndex(order, groupOf, emptyMap(), opener = 1, group = 10))
+        assertEquals(3, TabGroupRules.insertionIndex(order, groupOf, emptyMap(), opener = 4, group = 10))
+        assertEquals(3, TabGroupRules.insertionIndex(order, groupOf, emptyMap(), opener = null, group = 10))
+    }
+
+    @Test fun newTabGoesNextToItsOpenerAndSiblings() {
+        val order = listOf(1L, 2L, 3L, 4L)
+        val groupOf = mapOf(1L to 10L, 2L to 10L, 3L to 10L)
+        assertEquals(1, TabGroupRules.insertionIndex(order, groupOf, emptyMap(), opener = 1, group = 10))
+        assertEquals(2, TabGroupRules.insertionIndex(order, groupOf, mapOf(2L to 1L), opener = 1, group = 10))
+        // Sin grupo o sin pestaña de origen conocida.
+        assertEquals(4, TabGroupRules.insertionIndex(order, emptyMap(), emptyMap(), opener = null, group = null))
+        assertEquals(4, TabGroupRules.insertionIndex(order, emptyMap(), emptyMap(), opener = 99, group = null))
     }
 
     @Test fun arrangeFixesScatteredGroups() {

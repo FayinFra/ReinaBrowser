@@ -43,9 +43,10 @@ Funciona sin cuentas ni servidores propios. La traducción usa ML Kit: es gratui
 
 **Navegación**
 - Pestañas múltiples:
-  - selector en cuadrícula con miniaturas;
+  - selector en dos columnas con miniaturas, buscador y «Deshacer» al cerrar una pestaña;
   - hibernación automática (máximo 6 WebViews vivas);
-  - grupos con nombre y color propios (Lectura, Recetas…) para filtrar el selector;
+  - grupos con nombre y color propios (Lectura, Recetas…): cada uno es una tarjeta con mosaico y, al entrar, su color llena la pantalla;
+  - tira con las pestañas del grupo en la barra inferior, para cambiar entre ellas sin abrir el selector;
   - restauración al volver a abrir la app.
 - Bloqueo de anuncios con la lista [oisd small](https://oisd.nl/):
   - CSS que oculta los huecos de anuncios;
@@ -255,6 +256,8 @@ El proyecto se construyó por fases. Cada fase entregó funcionalidad usable, pr
 | 8 | Mascota interactiva | 32 | 155 |
 | 9 | Imágenes más robustas, barra que se oculta y fondos del inicio | 21 | 176 |
 | 10 | Mascota exploradora | 13 | 189 |
+| 11 | Selector de pestañas renovado | 3 | 192 |
+| 12 | Tira de pestañas del grupo | 4 | 196 |
 
 ### Fase 1 — Núcleo
 
@@ -394,7 +397,7 @@ Incluye:
 Incluye:
 - grupos con el nombre que elija el usuario; cada pestaña está en un grupo como máximo;
 - color por grupo: 6 pastel predefinidos o uno personalizado (selector de tono, saturación y brillo, o hexadecimal); el texto del chip se adapta al contraste;
-- chips en el selector para filtrar: Todas · Sin grupo · cada grupo;
+- chips en el selector para filtrar (sustituidos en la fase 11 por tarjetas de grupo);
 - crear un grupo eligiendo varias pestañas, añadir más, quitar una, renombrar y eliminar el grupo (sus pestañas no se cierran: pasan a «Sin grupo»);
 - un grupo que se queda sin pestañas desaparece solo;
 - los enlaces abiertos en pestaña nueva heredan el grupo de su origen; «Nueva pestaña» con un grupo filtrado la crea dentro de él;
@@ -404,7 +407,7 @@ Incluye:
 
 | Clase de prueba | Qué cubre |
 |---|---|
-| `TabGroupRulesTest` | Validación de nombres; grupos contiguos al crear, añadir, mover y quitar; eliminar un grupo conserva sus pestañas; grupos vacíos y filtro de vuelta a «Todas» |
+| `TabGroupRulesTest` | Validación de nombres; grupos contiguos al crear, añadir, mover y quitar; eliminar un grupo conserva sus pestañas; grupos vacíos |
 | `GroupColorsTest` | Paleta pastel, primer color libre, hexadecimal, HSV de ida y vuelta, contraste del texto |
 | `SimilarLanguagesTest` | Entre lenguas hermanas (es/gl, ca/es…) manda el idioma declarado por la página; en otros desacuerdos, la detección |
 
@@ -483,6 +486,35 @@ Incluye:
 | `MascotBrainTest` (ampliación) | Explorar solo en Juguetona y Traviesa y con sitio; parada en la pared y vuelta al rincón; subir más, bajar en zigzag o de un salto; Juguetona más bajo y una sola vez; asomarse en orden y por los dos lados; toque al asomarse; scroll, límite que baja y agarre estando arriba |
 
 **Pruebas manuales (dispositivo físico, con intervalos acortados):** zigzag e inclinación en el inicio, descanso en la pared, subir más, bajada en zigzag, salto, salir por un lado y asomarse por el borde derecho.
+
+### Fase 11 — Selector de pestañas renovado
+
+Incluye:
+- dos columnas siempre; cada grupo es una sola tarjeta de su color con un mosaico de miniaturas («+N» si no caben);
+- al entrar en un grupo, su color llena toda la pantalla y el texto se adapta al contraste;
+- buscador por título y dirección en todas las pestañas;
+- «Deshacer» al cerrar una pestaña: vuelve a su sitio, a su grupo y con su historial;
+- miniaturas guardadas en la caché privada de la app; se borran al cerrar la pestaña.
+
+**Pruebas unitarias:**
+
+| Clase de prueba | Qué cubre |
+|---|---|
+| `TabGroupRulesTest` (ampliación) | Una tarjeta por grupo en el orden global; mosaico con «+N»; búsqueda sin acentos ni mayúsculas; pestaña reabierta en su posición y su grupo |
+
+**Pruebas manuales (dispositivo físico):** mosaico con «+N», colores claros y oscuros a pantalla completa, miniaturas tras reiniciar, búsqueda con teclado y «Deshacer», también cuando el grupo había desaparecido.
+
+### Fase 12 — Tira de pestañas del grupo
+
+Incluye:
+- fila de iconos sobre la dirección, con el color del grupo, cuando la pestaña activa está en uno;
+- cambiar de pestaña con un toque, cerrar la activa (con «Deshacer»), crear una en el grupo y abrir el grupo en el selector;
+- al cerrar la activa se pasa a otra de su mismo grupo;
+- iconos de los sitios guardados en la caché privada; se borran al cerrar la pestaña.
+
+**Pruebas unitarias:** `TabRulesTest` (ampliación): qué pestaña queda activa al cerrar dentro de un grupo. `TabGroupRulesTest` (ampliación): posición de una pestaña nueva en el grupo.
+
+**Pruebas manuales (dispositivo físico):** cambiar, crear, cerrar, deshacer, abrir el grupo, teclado, desplazamiento y reinicio.
 
 ### Pendiente de validar
 
