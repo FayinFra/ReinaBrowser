@@ -73,7 +73,7 @@ La descripción para usuarios, las instrucciones de compilación y el resumen de
 | Lenguaje y UI | Kotlin, Jetpack Compose (Material 3) |
 | Navegador | WebView mediante `AndroidView` y `androidx.webkit` |
 | ML en el dispositivo | ML Kit: Text Recognition v2 (latino + coreano), On-Device Translation, Language ID |
-| Persistencia | Room (cachés de traducción y OCR, historial, lectura, uso de cuota); DataStore (ajustes, secretos cifrados, pestañas); caché LRU en disco para imágenes renderizadas |
+| Persistencia | Room (cachés de traducción y OCR, historial, uso de cuota); DataStore (ajustes, secretos cifrados, pestañas); caché LRU en disco para imágenes renderizadas |
 | Red | OkHttp, sin Retrofit |
 | SDK | `minSdk` 26, `targetSdk` y `compileSdk` 37 |
 
@@ -98,7 +98,7 @@ com.astar.reina   (applicationId y namespace)
 │   ├── QuotaGuard              corte al 90 % por proveedor y periodo
 │   └── Ports                   interfaces que implementa data/ (testeables con dobles)
 ├── data/
-│   ├── local/       Room: caché, caché de OCR, historial, lectura, uso de cuota (+ limpieza LRU)
+│   ├── local/       Room: caché, caché de OCR, historial, uso de cuota (+ limpieza LRU)
 │   ├── settings/    SettingsRepository (DataStore), SecretStore (Keystore), TabStore
 │   ├── ocr/         MlKitOcrEngine, TilePlanner (franjas solapadas), RoomOcrCache
 │   ├── langid/      MlKitLanguageIdentifier
@@ -251,7 +251,7 @@ Reglas:
 ### Barra inferior que se oculta
 - Como Chrome: sigue al scroll px a px (se oculta al bajar, vuelve al subir) y al terminar el gesto se acomoda del todo visible u oculta. Lógica pura en `ToolbarAutoHide`.
 - La barra flota sobre la página; la WebView solo cambia de tamaño al cruzar el 0 (ocupa también el sitio de la barra en cuanto esta empieza a bajar y lo devuelve cuando se ve del todo), no en cada fotograma.
-- Solo la mueven los desplazamientos del usuario (dedo o lanzamiento hasta 1,5 s después de soltar), nunca el empujón de la mascota ni «Continuar leyendo». Tras cada cambio de tamaño se ignora el scroll 200 ms (al final del documento la WebView recorta su scroll y entraría en bucle).
+- Solo la mueven los desplazamientos del usuario (dedo o lanzamiento hasta 1,5 s después de soltar), nunca el empujón de la mascota ni los de la propia página. Tras cada cambio de tamaño se ignora el scroll 200 ms (al final del documento la WebView recorta su scroll y entraría en bucle).
 - Vuelve siempre: arriba del todo, página nueva o cambio de pestaña, pantalla de inicio (fija). Ajuste «Ocultar la barra al desplazar», activado por defecto.
 - Teclado: si lo abre un campo de la página (formularios), la barra se oculta (`forcedHidden`) y la página llega hasta el teclado; al cerrarlo vuelve. Si lo abre la barra de direcciones, la barra se queda.
 - La mascota sigue a la barra: con la barra oculta se apoya en el borde inferior y no va al contador de pestañas.
@@ -297,9 +297,8 @@ Reglas:
 - **Idiomas:** destino español; origen principalmente inglés y coreano.
 - **Casos de uso que guían el diseño:** webtoons (inglés y coreano), recetas, tablas de medidas de ropa, patrones y contenido general.
 - **Sin conversión de unidades.**
-- **Historial:** no hay historial de páginas visitadas. Solo existen:
-  - el historial de traducciones manuales;
-  - «Continuar leyendo» (URL, título y posición de las últimas 20 páginas).
+- **Historial:** no hay historial de páginas visitadas. Solo existe el de traducciones manuales.
+- **Inicio solo con favoritos.** «Continuar leyendo» se retiró (tabla incluida, Room v5): mostraba páginas abiertas para otros fines, y al cargar tarde las imágenes la posición recuperada se desplazaba. No añadir «más visitados» ni nada que aparezca en el inicio sin que el usuario lo elija.
 - **Navegador predeterminado:** Reina puede elegirse como tal.
 - **«Mejorar traducción»:** funciona como modo del menú (el siguiente toque elige el párrafo). Si el párrafo no tiene enlaces se traduce entero; si los tiene, nodo a nodo.
 - **«Texto de imágenes con la nube»:** apagado por defecto.
@@ -323,7 +322,7 @@ El trabajo se organizó en fases. Cada una se cerró con:
 |---|---|---|---|
 | 1. Núcleo | ML Kit (traducción y Language ID), Room, `TranslateTextUseCase`, navegador WebView, favoritos, traducción del texto de la página | 18 | Hecha |
 | 2. Imágenes al vuelo | Captura de bytes, OCR por franjas, agrupación de bloques, renderizado, sustitución, alternar original, cachés | 49 | Hecha |
-| 3. Entradas externas | «Abrir con» y navegador predeterminado, texto e imágenes compartidas, `PROCESS_TEXT`, historial de traducciones, «Continuar leyendo» | 59 | Hecha |
+| 3. Entradas externas | «Abrir con» y navegador predeterminado, texto e imágenes compartidas, `PROCESS_TEXT`, historial de traducciones, «Continuar leyendo» (retirado después) | 59 | Hecha |
 | 4. Nube | Ajustes, `SecretStore`, MyMemory/Azure/Google v2, `QuotaGuard`, «Mejorar traducción» | 83 | Hecha |
 | 5. Bloqueo | Lista oisd, bloqueo de subrecursos, CSS cosmético, `NavigationGuard`, aviso para otras apps, excepciones por sitio | 101 | Hecha |
 | 6. Pestañas | `WebViewPool` con hibernación, cola compartida, selector, persistencia, menú de enlace | 106 | Hecha |
@@ -357,7 +356,7 @@ El trabajo se organizó en fases. Cada una se cerró con:
 - **Unitarias:**
   - `SharedTextTest`: distingue enlace de texto en lo compartido.
   - `TranslateManualTextUseCaseTest`: estructura de líneas, texto ya en español, modelo ausente.
-- **Manuales:** compartir desde Chrome, `PROCESS_TEXT`, imagen compartida, «Continuar leyendo».
+- **Manuales:** compartir desde Chrome, `PROCESS_TEXT`, imagen compartida.
 - **Pendiente:** «Reemplazar» en un campo editable y elegir Reina como predeterminado.
 
 **Fase 4**

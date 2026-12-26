@@ -7,8 +7,8 @@ package com.astar.reina.ui.browser
  * - [offset]: cuánto está bajada la barra (0 = visible, [height] = oculta). Sigue al scroll
  *   px a px: al bajar por la página se va ocultando, al subir vuelve.
  * - Solo cuentan los desplazamientos del usuario: con el dedo en la pantalla o durante el
- *   lanzamiento que sigue al soltarlo ([FLING_WINDOW_MS]). Los de la app (empujón de la mascota,
- *   «Continuar leyendo») no la mueven.
+ *   lanzamiento que sigue al soltarlo ([FLING_WINDOW_MS]). Los de la app (empujón de la mascota)
+ *   no la mueven.
  * - Al terminar el gesto, [settle] la acomoda del todo visible u oculta.
  * - Arriba del todo de la página siempre se ve.
  */

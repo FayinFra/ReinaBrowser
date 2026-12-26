@@ -12,7 +12,6 @@ import com.astar.reina.data.langid.MlKitLanguageIdentifier
 import com.astar.reina.data.local.AppDatabase
 import com.astar.reina.data.local.BookmarkRepository
 import com.astar.reina.data.local.HistoryRepository
-import com.astar.reina.data.local.ReadingRepository
 import com.astar.reina.data.local.RoomQuotaStore
 import com.astar.reina.data.provider.CloudHttp
 import com.astar.reina.data.provider.CloudRegistry
@@ -52,7 +51,6 @@ class AppContainer(context: Context) {
     val tabStore by lazy { TabStore(appContext) }
     val bookmarks by lazy { BookmarkRepository(database.bookmarkDao()) }
     val history by lazy { HistoryRepository(database.historyDao()) }
-    val reading by lazy { ReadingRepository(database.readingDao()) }
     val translationCache by lazy { RoomTranslationCache(database.translationCacheDao()) }
 
     val languageDetector by lazy { MlKitLanguageIdentifier() }

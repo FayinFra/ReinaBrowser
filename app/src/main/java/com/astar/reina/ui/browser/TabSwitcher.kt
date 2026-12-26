@@ -353,7 +353,7 @@ fun TabSwitcher(
             title = { Text("¿Cerrar todas las pestañas?") },
             text = {
                 val groupsNote = if (groups.isNotEmpty()) " Los grupos también se eliminan." else ""
-                Text("Se cerrarán ${tabs.size} pestañas.$groupsNote Tus favoritos y «Continuar leyendo» no cambian.")
+                Text("Se cerrarán ${tabs.size} pestañas.$groupsNote Tus favoritos no cambian.")
             },
             confirmButton = { TextButton(onClick = { confirmCloseAll = false; onCloseAll() }) { Text("Cerrar todas") } },
             dismissButton = { TextButton(onClick = { confirmCloseAll = false }) { Text("Cancelar") } },

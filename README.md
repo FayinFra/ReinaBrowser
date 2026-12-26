@@ -53,7 +53,7 @@ Funciona sin cuentas ni servidores propios. La traducción usa ML Kit: es gratui
   - bloqueo de redirecciones no autorizadas;
   - aviso antes de abrir Play Store u otra app.
 - La barra inferior se oculta al desplazar hacia abajo y vuelve al subir, como en Chrome; también se oculta mientras escribes en un formulario de la página.
-- Favoritos, «Continuar leyendo» (retoma la posición de lectura) e historial de traducciones manuales.
+- Favoritos e historial de traducciones manuales.
 - Pantalla de inicio con fondos ilustrados que cambian cada día (o cada hora, o cada vez que se abre).
 
 **Mascota**
@@ -177,7 +177,7 @@ com.astar.reina
 ├── core/        Utilidades puras (normalización, hashing, URLs, sitios) y AppContainer
 ├── domain/      Casos de uso: TranslateText, TranslateBatch, TranslateImage, QuotaGuard…
 ├── data/
-│   ├── local/       Room: caché de traducciones, caché de OCR, historial, lectura, cuotas
+│   ├── local/       Room: caché de traducciones, caché de OCR, historial, cuotas
 │   ├── settings/    DataStore (ajustes, pestañas) y SecretStore (Keystore + AES-GCM)
 │   ├── ocr/         ML Kit Text Recognition (latino + coreano, por franjas)
 │   ├── langid/      ML Kit Language ID
@@ -310,7 +310,7 @@ Incluye:
 - «Abrir con» y opción de navegador predeterminado;
 - texto compartido: un enlace se abre en el navegador, el resto se traduce;
 - `PROCESS_TEXT` y traducción de imágenes compartidas (compartir o guardar el resultado);
-- historial de traducciones manuales y «Continuar leyendo».
+- historial de traducciones manuales y «Continuar leyendo» (retirado después).
 
 **Pruebas unitarias:**
 
@@ -319,7 +319,7 @@ Incluye:
 | `SharedTextTest` | Distinguir entre enlace y texto en lo compartido (título + URL, puntuación final, textos largos con enlace) |
 | `TranslateManualTextUseCaseTest` | Conserva la estructura de líneas; texto ya en español; modelo ausente; solo números |
 
-**Pruebas manuales:** compartir desde Chrome, `PROCESS_TEXT` desde otras apps, imagen compartida y retomar la lectura.
+**Pruebas manuales:** compartir desde Chrome, `PROCESS_TEXT` desde otras apps e imagen compartida.
 
 ### Fase 4 — Nube bajo demanda
 

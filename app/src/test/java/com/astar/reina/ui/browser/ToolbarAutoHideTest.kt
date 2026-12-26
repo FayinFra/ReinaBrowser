@@ -42,7 +42,7 @@ class ToolbarAutoHideTest {
 
     @Test fun appScrollsDoNotMoveIt() {
         val b = bar()
-        // Sin tocar la pantalla («Continuar leyendo» al cargar).
+        // Sin tocar la pantalla (la página se desplaza sola al cargar).
         assertEquals(0f, b.onScroll(800, 800, now = 10_000))
         // Empujón de la mascota justo después de un toque.
         b.onTouchDown()

@@ -49,10 +49,6 @@ class PageTranslationBridge(
         fun onModelsRequired(languages: Set<String>)
         fun onSegmentsTranslated(count: Int)
         fun onImageTranslated()
-        /** La página se desplazó (px CSS): posición, alto del documento y alto visible. */
-        fun onScroll(url: String, y: Int, height: Int, viewport: Int)
-        /** Posición a recuperar al cargar [url] («Continuar leyendo»), o null. */
-        fun restorePositionFor(url: String): Int?
         /** «Mejorar traducción»: empezó ([started]) o terminó el envío de un párrafo a la nube. */
         fun onImproveStarted()
         /** [ok] = se mejoró; [cloudError] = se recurrió a ML Kit; [nothing] = el toque no cayó en texto. */
@@ -141,8 +137,6 @@ class PageTranslationBridge(
             "imageSkip" -> if (DebugLog.enabled) {
                 DebugLog.d("Imagen omitida (${json.optString("reason").take(40)}): ${json.optString("src").take(300)}")
             }
-            "scroll" -> onScroll(json, replyProxy)
-            "improve" -> onImprove(json, replyProxy)
         }
     }
 
@@ -150,9 +144,6 @@ class PageTranslationBridge(
         proxy = replyProxy
         pageUrl = json.optString("href").takeIf { it.startsWith("http://") || it.startsWith("https://") }
         generation = imageQueue.newPage(owner)
-        pageUrl?.let(listener::restorePositionFor)?.let { y ->
-            send(replyProxy, JSONObject().put("type", "restore").put("y", y))
-        }
         val htmlLang = json.optString("lang").takeIf { it.isNotBlank() }?.let(TranslateTextUseCase::baseLang)
         val sample = json.optString("sample").take(MAX_SAMPLE_CHARS)
         scope.launch {
@@ -285,16 +276,6 @@ class PageTranslationBridge(
             send(replyProxy, JSONObject().put("type", "improved").put("reqId", reqId).put("items", items))
             listener.onImproveFinished(ok, cloudError, nothing = false)
         }
-    }
-
-    private fun onScroll(json: JSONObject, replyProxy: JavaScriptReplyProxy) {
-        if (replyProxy !== proxy) return // mensaje de una página anterior
-        val url = pageUrl ?: return
-        val y = json.optInt("y", -1)
-        val height = json.optInt("h", -1)
-        val viewport = json.optInt("vh", -1)
-        if (y < 0 || height <= 0 || viewport <= 0) return
-        listener.onScroll(url, y, height, viewport)
     }
 
     private fun send(target: JavaScriptReplyProxy?, json: JSONObject) {

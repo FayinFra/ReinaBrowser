@@ -101,7 +101,6 @@ fun BrowserScreen(vm: BrowserViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
-    val reading by vm.reading.collectAsStateWithLifecycle()
     val downloaded by vm.downloadedModels.collectAsStateWithLifecycle()
     val downloading by vm.downloadingModels.collectAsStateWithLifecycle()
     val modelPrompt by vm.modelPrompt.collectAsStateWithLifecycle()
@@ -357,9 +356,6 @@ fun BrowserScreen(vm: BrowserViewModel) {
                     HomeScreen(
                         theme = settings.theme,
                         bookmarks = bookmarks,
-                        reading = reading,
-                        onContinueReading = vm::continueReading,
-                        onRemoveReading = { vm.removeReading(it) },
                         featuredModels = BrowserViewModel.FEATURED_MODELS,
                         downloadedModels = downloaded,
                         downloadingModels = downloading,

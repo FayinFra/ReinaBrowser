@@ -24,7 +24,6 @@ import com.astar.reina.domain.model.AppSettings
 import com.astar.reina.domain.model.Bookmark
 import com.astar.reina.domain.model.CloudError
 import com.astar.reina.domain.model.EngineMode
-import com.astar.reina.domain.model.ReadingEntry
 import com.astar.reina.domain.model.SearchEngine
 import com.astar.reina.domain.model.ThemeId
 import com.astar.reina.ui.components.cloudFallbackMessage
@@ -126,8 +125,6 @@ class BrowserTab internal constructor(
     @Volatile
     internal var pageSite: String? = Sites.siteOf(initial.url)
 
-    /** Posición a recuperar cuando cargue la página pedida desde «Continuar leyendo». */
-    internal var pendingRestore: Pair<String, Int>? = null
     internal var lastIcon: Pair<String, ByteArray>? = null
 
     /** Historial de la WebView guardado al hibernarla (o al recrear la Activity). */
@@ -160,9 +157,6 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
 
     val bookmarks: StateFlow<List<Bookmark>> =
         container.bookmarks.bookmarks.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    val reading: StateFlow<List<ReadingEntry>> =
-        container.reading.recent.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val downloadedModels: StateFlow<Set<String>> = container.modelManager.downloaded
     val downloadingModels: StateFlow<Set<String>> = container.modelManager.downloading
@@ -776,21 +770,6 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
             if (wanted.isEmpty() || _modelPrompt.value != null) return
             requestModels(wanted)
         }
-
-        override fun restorePositionFor(url: String): Int? {
-            val pending = tab.pendingRestore ?: return null
-            tab.pendingRestore = null
-            return pending.second.takeIf { sameDocument(pending.first, url) }
-        }
-
-        override fun onScroll(url: String, y: Int, height: Int, viewport: Int) {
-            // Solo cuenta como lectura si se bajó al menos una pantalla; las búsquedas no se guardan.
-            if (y < viewport || isSearchPage(url)) return
-            val s = tab.state.value
-            val title = s.title.takeIf { s.url == url && it.isNotBlank() } ?: UrlResolver.displayHost(url)
-            val progress = ((y + viewport).toFloat() / height).coerceIn(0f, 1f)
-            viewModelScope.launch { runCatching { container.reading.save(url, title, y, progress) } }
-        }
     }
 
     fun requestModels(languages: Set<String>) {
@@ -820,7 +799,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    // ---------- Entradas externas y «Continuar leyendo» ----------
+    // ---------- Entradas externas ----------
 
     /** Enlace recibido de otra app («Abrir con», compartir, navegador predeterminado): pestaña nueva. */
     fun openExternal(url: String) {
@@ -834,19 +813,6 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         val current = active
         if (current != null && !current.state.value.hasPage) load(current, url) else newTab(url, opener = null)
     }
-
-    fun continueReading(entry: ReadingEntry) {
-        val tab = active ?: return
-        tab.pendingRestore = entry.url to entry.scrollY
-        load(tab, entry.url)
-    }
-
-    fun removeReading(entry: ReadingEntry) = viewModelScope.launch { container.reading.delete(entry.url) }
-
-    private fun sameDocument(a: String, b: String) = a.substringBefore('#') == b.substringBefore('#')
-
-    private fun isSearchPage(url: String) =
-        SearchEngine.entries.any { url.startsWith(it.queryTemplate.substringBefore("%s")) }
 
     // ---------- Favoritos ----------
 

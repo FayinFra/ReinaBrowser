@@ -703,52 +703,8 @@
       case 'improved':
         onImproved(msg);
         break;
-      case 'restore':
-        if (typeof msg.y === 'number' && msg.y > 0) restoreScroll(msg.y);
-        break;
     }
   };
-
-  // =====================================================================
-  // CONTINUAR LEYENDO (posición de desplazamiento)
-  // =====================================================================
-
-  var scrollTimer = 0;
-  var restoring = false;
-
-  function reportScroll() {
-    if (restoring) return;
-    var doc = document.documentElement;
-    post({
-      type: 'scroll',
-      y: Math.round(window.scrollY),
-      h: Math.round(Math.max(doc.scrollHeight, document.body ? document.body.scrollHeight : 0)),
-      vh: Math.round(window.innerHeight)
-    });
-  }
-
-  window.addEventListener('scroll', function () {
-    clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(reportScroll, 700);
-  }, { passive: true });
-
-  // Las imágenes perezosas hacen crecer la página: se reintenta hasta llegar o hasta que el
-  // usuario toque la pantalla.
-  function restoreScroll(y) {
-    var tries = 0;
-    restoring = true;
-    function stop() {
-      restoring = false;
-      window.removeEventListener('touchstart', stop);
-    }
-    window.addEventListener('touchstart', stop, { passive: true });
-    (function step() {
-      if (!restoring) return;
-      window.scrollTo(0, y);
-      if (Math.abs(window.scrollY - y) < 4 || ++tries > 40) { stop(); return; }
-      setTimeout(step, 250);
-    })();
-  }
 
   // =====================================================================
   // ARRANQUE

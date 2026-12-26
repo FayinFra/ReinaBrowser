@@ -126,11 +126,3 @@ data class HistoryItem(
 
     override fun hashCode(): Int = id.hashCode() * 31 + createdAt.hashCode()
 }
-
-data class ReadingEntry(
-    val url: String,
-    val title: String,
-    val scrollY: Int,
-    val progress: Float,
-    val updatedAt: Long,
-)

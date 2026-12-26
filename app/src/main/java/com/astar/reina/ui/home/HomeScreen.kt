@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -30,7 +28,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,9 +49,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.astar.reina.R
 import com.astar.reina.data.provider.ModelManager
-import com.astar.reina.core.UrlResolver
 import com.astar.reina.domain.model.Bookmark
-import com.astar.reina.domain.model.ReadingEntry
 import com.astar.reina.domain.model.ThemeId
 import com.astar.reina.ui.theme.LocalReinaColors
 import java.time.LocalDateTime
@@ -81,9 +76,6 @@ private fun Modifier.legibleOnWallpaper(): Modifier {
 fun HomeScreen(
     theme: ThemeId,
     bookmarks: List<Bookmark>,
-    reading: List<ReadingEntry>,
-    onContinueReading: (ReadingEntry) -> Unit,
-    onRemoveReading: (ReadingEntry) -> Unit,
     featuredModels: List<String>,
     downloadedModels: Set<String>,
     downloadingModels: Set<String>,
@@ -130,13 +122,6 @@ fun HomeScreen(
         Text(greeting(now.hour), style = MaterialTheme.typography.headlineLarge, color = colors.ink)
         Spacer(Modifier.height(4.dp))
         ModelStatusLine(featuredModels, downloadedModels, downloadingModels, onModelClick)
-
-        if (reading.isNotEmpty()) {
-            Spacer(Modifier.height(32.dp))
-            Text("Continuar leyendo", style = MaterialTheme.typography.titleSmall, color = colors.ink)
-            Spacer(Modifier.height(10.dp))
-            ContinueReadingRow(reading, onContinueReading, onRemoveReading)
-        }
 
         Spacer(Modifier.height(36.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -314,71 +299,6 @@ private fun FavoriteTile(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.legibleOnWallpaper(),
         )
-    }
-}
-
-@Composable
-private fun ContinueReadingRow(
-    entries: List<ReadingEntry>,
-    onOpen: (ReadingEntry) -> Unit,
-    onRemove: (ReadingEntry) -> Unit,
-) {
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        entries.forEachIndexed { index, entry -> ReadingCard(entry, index, { onOpen(entry) }, { onRemove(entry) }) }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ReadingCard(entry: ReadingEntry, colorIndex: Int, onOpen: () -> Unit, onRemove: () -> Unit) {
-    val colors = LocalReinaColors.current
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        Column(
-            Modifier
-                .width(176.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(colors.tiles[colorIndex % colors.tiles.size])
-                .combinedClickable(onClick = onOpen, onLongClick = { menu = true }, onLongClickLabel = "Opciones")
-                .padding(14.dp)
-        ) {
-            Text(
-                entry.title,
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.ink,
-                maxLines = 2,
-                minLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                UrlResolver.displayHost(entry.url),
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(10.dp))
-            LinearProgressIndicator(
-                progress = { entry.progress },
-                modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-                color = colors.ink.copy(alpha = 0.7f),
-                trackColor = colors.panel.copy(alpha = 0.7f),
-                drawStopIndicator = {},
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "${(entry.progress * 100).toInt()} % leído",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.muted,
-            )
-        }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("Quitar de la lista") }, onClick = { menu = false; onRemove() })
-        }
     }
 }
 
