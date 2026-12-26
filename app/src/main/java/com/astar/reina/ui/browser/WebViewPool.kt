@@ -3,12 +3,19 @@ package com.astar.reina.ui.browser
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 
 /**
  * WebViews de las pestañas. Vive en la UI (las WebViews tienen el Context de la Activity).
@@ -35,6 +42,16 @@ class WebViewPool(
 
     /** Dedo sobre la página visible: true al apoyarlo, false al levantarlo. */
     var onTouch: ((down: Boolean) -> Unit)? = null
+
+    /** «Elegir archivo» de un formulario; false si no se pudo abrir el selector. */
+    var onFileChooser: ((ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean)? = null
+
+    /** Video a pantalla completa de la página visible (null = terminó). */
+    var onFullscreen: ((View?, WebChromeClient.CustomViewCallback?) -> Unit)? = null
+
+    /** Cambia cuando hay que volver a pedir la WebView visible con [obtain] (la anterior murió). */
+    var revision by mutableIntStateOf(0)
+        private set
 
     fun peek(tabId: Long): WebView? = entries[tabId]?.webView
 
@@ -119,6 +136,25 @@ class WebViewPool(
         destroy(e.webView)
     }
 
+    /** Carga [url] en su WebView; si no la tiene (la página se cerró), se crea al volver a pedirla. */
+    fun load(tabId: Long, url: String) {
+        entries[tabId]?.webView?.loadUrl(url) ?: run { revision++ }
+    }
+
+    /** El sistema cerró el proceso de las páginas: esa WebView se descarta. Las demás avisan aparte. */
+    private fun onRenderGone(tab: BrowserTab, webView: WebView) {
+        if (entries[tab.id]?.webView !== webView) return
+        entries.remove(tab.id)
+        vm.onTabHibernated(tab, null)
+        if (tab.id == activeId) {
+            onFullscreen?.invoke(null, null)
+            vm.onActivePageGone(tab)
+        }
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        webView.destroy()
+        revision++
+    }
+
     private fun saveState(webView: WebView): Bundle? =
         Bundle().takeIf { webView.saveState(it) != null }
 
@@ -130,6 +166,7 @@ class WebViewPool(
 
     private fun create(tab: BrowserTab): WebView {
         val id = tab.id
+        lateinit var created: WebView
         val events = object : BrowserEvents {
             override fun onPageStarted(url: String) = vm.onPageStarted(id, url)
             override fun onProgress(progress: Int) { vm.onProgress(id, progress) }
@@ -138,12 +175,24 @@ class WebViewPool(
             override fun onHistoryChanged(url: String, canGoBack: Boolean, canGoForward: Boolean) =
                 vm.onHistoryChanged(id, url, canGoBack, canGoForward)
             override fun onMessage(text: String) = vm.message(text)
+            override fun onDownload(url: String, userAgent: String?, disposition: String?, mime: String?, size: Long) {
+                val history = created.copyBackForwardList()
+                val current = history.currentItem?.url?.takeIf(::isWebUrl)
+                vm.onDownload(id, current, url, userAgent, disposition, mime, size)
+            }
+            override fun onFileChooser(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams) =
+                activeId == id && this@WebViewPool.onFileChooser?.invoke(callback, params) == true
+            override fun onFullscreen(view: View?, callback: WebChromeClient.CustomViewCallback?) {
+                if (activeId == id) this@WebViewPool.onFullscreen?.invoke(view, callback) else callback?.onCustomViewHidden()
+            }
+            override fun onRenderGone() = onRenderGone(tab, created)
             override fun shouldBlockNavigation(url: String, hasGesture: Boolean, isRedirect: Boolean, tappedLink: Boolean) =
                 vm.shouldBlockNavigation(id, url, hasGesture, isRedirect, tappedLink)
             override fun onExternalRequest(label: String, launch: () -> Unit) = vm.onExternalRequest(label, launch)
             override fun onNewWindow(url: String, tappedLink: Boolean) = vm.onNewWindow(id, url, tappedLink)
         }
         return createBrowserWebView(context, events) { vm.interceptRequest(id, it) }.also { wv ->
+            created = wv
             wv.setOnLongClickListener { longPress(wv) }
             wv.setOnScrollChangeListener { _, _, y, _, oldY ->
                 if (y != oldY && activeId == id) {
@@ -165,8 +214,9 @@ class WebViewPool(
     }
 
     /**
-     * Pulsación larga: en un enlace abre el menú de enlace. Las imágenes traducidas no llegan
-     * aquí (translator.js consume su `contextmenu` para alternar original/traducida).
+     * Pulsación larga: en un enlace abre el menú de enlace. Las de imágenes se dejan pasar (false):
+     * si se consumen aquí, la página no recibe `contextmenu`, con el que translator.js pide el menú
+     * de imagen. Si no lo pide (iconos, marcos), una imagen con enlace muestra el de enlace.
      */
     private fun longPress(webView: WebView): Boolean {
         val hit = webView.hitTestResult
@@ -176,13 +226,18 @@ class WebViewPool(
                 hit.extra != null
             }
             WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
-                // extra es la imagen; el href del enlace se pide aparte.
-                val handler = Handler(Looper.getMainLooper()) { msg ->
-                    msg.data.getString("url")?.takeIf(::isWebUrl)?.let(onLinkLongPress)
-                    true
-                }
-                webView.requestFocusNodeHref(handler.obtainMessage())
-                true
+                val menus = vm.files.imageMenuCount
+                webView.postDelayed({
+                    if (vm.files.imageMenuCount == menus && activeWebView() === webView) {
+                        // extra es la imagen; el href del enlace se pide aparte.
+                        val handler = Handler(Looper.getMainLooper()) { msg ->
+                            msg.data.getString("url")?.takeIf(::isWebUrl)?.let(onLinkLongPress)
+                            true
+                        }
+                        webView.requestFocusNodeHref(handler.obtainMessage())
+                    }
+                }, IMAGE_MENU_WAIT_MS)
+                false
             }
             else -> false
         }
@@ -193,5 +248,6 @@ class WebViewPool(
 
     private companion object {
         const val THUMB_WIDTH = 240
+        const val IMAGE_MENU_WAIT_MS = 400L
     }
 }

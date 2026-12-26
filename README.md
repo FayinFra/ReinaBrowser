@@ -36,7 +36,7 @@ Funciona sin cuentas ni servidores propios. La traducción usa ML Kit: es gratui
 - Traducción de imágenes al vuelo:
   - OCR latino y coreano.
   - Las tiras verticales muy altas se procesan por franjas solapadas.
-  - Pulsación larga sobre una imagen para alternar entre original y traducida.
+  - Pulsación larga sobre una imagen para ver la original o la traducida, guardarla o compartirla.
   - Si un sitio rechaza la descarga de la app, la imagen se carga igual (sin traducir); las que fallan se reintentan solas.
 - Interruptores independientes para texto e imágenes; alternar entre traducción y original.
 - «Mejorar traducción»: retraduce un párrafo con un proveedor en la nube, bajo demanda.
@@ -53,7 +53,9 @@ Funciona sin cuentas ni servidores propios. La traducción usa ML Kit: es gratui
   - bloqueo de redirecciones no autorizadas;
   - aviso antes de abrir Play Store u otra app.
 - La barra inferior se oculta al desplazar hacia abajo y vuelve al subir, como en Chrome; también se oculta mientras escribes en un formulario de la página.
-- Favoritos e historial de traducciones manuales.
+- Favoritos (con respaldo en un archivo) e historial de traducciones manuales.
+- Descargas, subida de archivos y video a pantalla completa.
+- Guardar o compartir imágenes, también ya traducidas, con una pulsación larga.
 - Pantalla de inicio con fondos ilustrados que cambian cada día (o cada hora, o cada vez que se abre).
 
 **Mascota**
@@ -259,6 +261,7 @@ El proyecto se construyó por fases. Cada fase entregó funcionalidad usable, pr
 | 11 | Selector de pestañas renovado | 3 | 192 |
 | 12 | Tira de pestañas del grupo | 4 | 196 |
 | 13 | Globos cortados entre dos imágenes | 7 | 203 |
+| 14 | Archivos, video, memoria y respaldo de favoritos | 11 | 214 |
 
 ### Fase 1 — Núcleo
 
@@ -525,10 +528,18 @@ Los webtoons parten cada episodio en muchas imágenes apiladas, y el corte puede
 
 **Pruebas en el dispositivo:** ocho uniones reales de un webtoon, alternar original y traducción, imagen que carga tarde y un episodio en m.webtoons.com.
 
+### Fase 14 — Archivos, video y memoria
+
+Descargas, subida de archivos, video a pantalla completa, menú de imagen, respaldo de favoritos y recuperación de páginas que Android cierra por falta de memoria.
+
+**Pruebas unitarias:** `FileNamesTest`, `AcceptTypesTest`, `RenderRecoveryTest` y `BookmarkBackupTest`.
+
+**Pruebas en el dispositivo:** todas las funciones con una página de prueba, incluida una que agota la memoria de verdad.
+
 ### Pendiente de validar
 
 - Sitios con anuncios agresivos. En webtoons reales (m.webtoons.com) el texto de las imágenes se traduce.
-- Inicios de sesión OAuth con el bloqueo activo.
+- Inicios de sesión (contraseña y OAuth) con el bloqueo activo: omitidos por ahora, sin prioridad.
 - Azure y Google con claves reales.
 
 ## Privacidad y seguridad

@@ -16,6 +16,12 @@ class RenderedImageServer(private val store: DiskRenderedImageStore) {
 
     fun urlFor(key: String) = "https://$HOST/img/$token/$key.img"
 
+    /** Clave de una dirección creada con [urlFor] en esta sesión, o null. */
+    fun keyOf(url: String): String? {
+        val prefix = "https://$HOST/img/$token/"
+        return if (url.startsWith(prefix)) url.removePrefix(prefix).removeSuffix(".img") else null
+    }
+
     fun handles(request: WebResourceRequest) = request.url.host == HOST
 
     fun serve(request: WebResourceRequest): WebResourceResponse {

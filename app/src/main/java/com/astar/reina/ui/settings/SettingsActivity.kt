@@ -2,7 +2,9 @@ package com.astar.reina.ui.settings
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -73,6 +75,7 @@ import com.astar.reina.ui.components.label
 import com.astar.reina.ui.theme.LocalReinaColors
 import com.astar.reina.ui.theme.ReinaTheme
 import java.text.NumberFormat
+import java.time.LocalDate
 import java.util.Locale
 
 class SettingsActivity : ComponentActivity() {
@@ -138,6 +141,8 @@ private fun SettingsScreen(vm: SettingsViewModel, s: AppSettings, onClose: () ->
                     }
                 }
             }
+
+            BookmarksSection(vm)
 
             Section("Mascota") {
                 Text(
@@ -206,6 +211,27 @@ private fun SettingsScreen(vm: SettingsViewModel, s: AppSettings, onClose: () ->
 
             AboutRow()
         }
+    }
+}
+
+@Composable
+private fun BookmarksSection(vm: SettingsViewModel) {
+    val colors = LocalReinaColors.current
+    val result by vm.backupResult.collectAsStateWithLifecycle()
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::exportBookmarks) }
+    // Cada app de archivos declara el JSON a su manera: se muestran todos y se valida el contenido.
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(vm::importBookmarks) }
+    Section("Favoritos") {
+        Text(
+            "Guarda una copia para no perderlos si cambias de teléfono. Al importar solo se añaden los que falten.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.muted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { export.launch("reina-favoritos-${LocalDate.now()}.json") }) { Text("Exportar") }
+            OutlinedButton(onClick = { import.launch(arrayOf("*/*")) }) { Text("Importar") }
+        }
+        result?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.ink) }
     }
 }
 

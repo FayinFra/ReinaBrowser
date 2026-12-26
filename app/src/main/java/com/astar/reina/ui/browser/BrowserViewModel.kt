@@ -4,6 +4,7 @@ import com.astar.reina.domain.model.HomeBackgroundRotation
 import com.astar.reina.ui.home.HomeBackgroundPicker
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.os.SystemClock
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -18,6 +19,7 @@ import com.astar.reina.data.settings.SavedGroup
 import com.astar.reina.data.settings.SavedTab
 import com.astar.reina.data.settings.SavedTabs
 import com.astar.reina.data.webbridge.ImageTranslationQueue
+import com.astar.reina.data.webbridge.PageImage
 import com.astar.reina.data.webbridge.PageTranslationBridge
 import com.astar.reina.data.webbridge.RenderedImageServer
 import com.astar.reina.domain.model.AppSettings
@@ -72,6 +74,8 @@ data class BrowserUiState(
     val improveMode: Boolean = false,
     /** Un párrafo se está traduciendo en la nube. */
     val improving: Boolean = false,
+    /** El sistema la cerró dos veces seguidas por memoria: espera a que el usuario la recargue. */
+    val gone: Boolean = false,
 ) {
     val isInsecure: Boolean get() = url.startsWith("http://", ignoreCase = true)
 }
@@ -565,7 +569,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
             it.copy(
                 showHome = false, hasPage = true, url = url, progress = 0,
                 translateEnabled = auto, pageLang = null, translatedSegments = 0, translatedImages = 0,
-                improveMode = false, improving = false,
+                improveMode = false, improving = false, gone = false,
             )
         }
         schedulePersist()
@@ -583,6 +587,21 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         tab.pageSite = Sites.siteOf(url)
         tab.mutableState.update { it.copy(url = url, canGoBack = canGoBack, canGoForward = canGoForward) }
         schedulePersist()
+    }
+
+    private val renderRecovery = RenderRecovery()
+
+    /** El sistema cerró la página visible: se recarga sola, salvo que acabe de pasar. */
+    fun onActivePageGone(tab: BrowserTab) {
+        val reload = renderRecovery.shouldReload(tab.id, SystemClock.elapsedRealtime())
+        tab.mutableState.update { it.copy(gone = it.hasPage && !reload, progress = 100, improveMode = false, improving = false) }
+        if (reload && !tab.state.value.showHome) message("La página se quedó sin memoria y se recargó.")
+    }
+
+    /** «Recargar» en una página que se cerró. */
+    fun reloadGonePage() {
+        val tab = active ?: return
+        load(tab, tab.state.value.url)
     }
 
     fun goHome() = active?.mutableState?.update { it.copy(showHome = true) }
@@ -694,6 +713,33 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         notice("Pestaña nueva abierta", "Ver") { selectTab(tab.id) }
     }
 
+    // ---------- Archivos ----------
+
+    /** Descargas, guardar y compartir imágenes. */
+    val files = FileActions(
+        viewModelScope, container.downloader, container.imageExporter, container.imageFetcher,
+        container.renderedImages, container.contentResolver, show = { _messages.trySend(it) },
+    )
+
+    /** La pestaña recibió un archivo en vez de una página; [current] es la página que sigue mostrando. */
+    fun onDownload(tabId: Long, current: String?, url: String, userAgent: String?, disposition: String?, mime: String?, size: Long) {
+        val tab = tab(tabId) ?: return
+        val opener = tab.openerId?.let(::tab)
+        files.onDownload(url, userAgent, disposition, mime, size, referer = current ?: opener?.state?.value?.url?.takeIf { it.isNotBlank() })
+        when {
+            current != null -> tab.mutableState.update { it.copy(url = current, progress = 100) }
+            // Pestaña que solo se abrió para el archivo: se quedaría en blanco.
+            opener != null -> {
+                val wasActive = active === tab
+                closeTab(tabId)
+                if (wasActive) setActive(opener)
+            }
+            else -> tab.mutableState.update { BrowserUiState(translationSupported = it.translationSupported) }
+        }
+    }
+
+    fun toggleImage(id: Int) = active?.bridge?.toggleImage(id)
+
     /** ¿Se bloquea en la página actual? Null si no hay página o el bloqueo está apagado. */
     fun adBlockHere(config: AdBlockConfig, url: String): Boolean? {
         if (!config.enabled) return null
@@ -756,6 +802,10 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
                 nothing -> message("Ahí no hay texto para mejorar. Vuelve a intentarlo desde el menú.")
                 cloudError != null -> message(cloudFallbackMessage(cloudError))
             }
+        }
+
+        override fun onImageMenu(image: PageImage, pageUrl: String?) {
+            if (tab === active) files.onImageMenu(image, pageUrl)
         }
 
         override fun onPageLanguage(language: String?) = tab.mutableState.update { it.copy(pageLang = language) }

@@ -3,6 +3,13 @@ package com.astar.reina.ui.browser
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
+import android.net.Uri
+import android.webkit.MimeTypeMap
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import androidx.core.content.FileProvider
+import com.astar.reina.core.AcceptTypes
 import android.content.Intent
 import android.speech.RecognizerIntent
 import android.view.View
@@ -136,6 +143,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
         }
     }
 
+    var fullscreen by remember { mutableStateOf<FullscreenRequest?>(null) }
     var linkMenu by remember { mutableStateOf<String?>(null) }
     var showTabs by rememberSaveable { mutableStateOf(false) }
     // Grupo en el que se abre el selector (null = pantalla principal).
@@ -225,11 +233,75 @@ fun BrowserScreen(vm: BrowserViewModel) {
     LaunchedEffect(pageFullHeight, barHeight) { autoHide.onPageResized(SystemClock.uptimeMillis()) }
     LaunchedEffect(tabs) { pool.retain(tabs.map { it.id }.toSet()) }
     LaunchedEffect(adBlock) { pool.applyCosmetic(adBlock) }
-    LaunchedEffect(Unit) { vm.loads.collect { load -> pool.peek(load.tabId)?.loadUrl(load.url) } }
+    LaunchedEffect(Unit) { vm.loads.collect { load -> pool.load(load.tabId, load.url) } }
 
     val tab = activeTab
-    val webView: WebView? = tab?.let { t -> remember(t.id) { pool.obtain(t) } }
-    LaunchedEffect(tab?.id) { tab?.let { pool.activate(it.id) } }
+    val webView: WebView? = tab?.let { t ->
+        // Una página que se cerró por memoria no se vuelve a crear hasta que el usuario la recargue.
+        remember(t.id, pool.revision) { if (t.state.value.gone) null else pool.obtain(t) }
+    }
+    LaunchedEffect(tab?.id, webView) { tab?.let { pool.activate(it.id) } }
+
+    // ---- Archivos: subir, descargar y compartir ----
+    val pendingDownload by vm.files.pending.collectAsStateWithLifecycle()
+    val imageMenu by vm.files.imageMenu.collectAsStateWithLifecycle()
+    val fileCallback = remember { arrayOfNulls<ValueCallback<Array<Uri>>>(1) }
+    // Siempre se responde, también al cancelar: si no, la página no vuelve a abrir el selector.
+    fun answerFileChooser(uris: Array<Uri>?) {
+        fileCallback[0]?.onReceiveValue(uris)
+        fileCallback[0] = null
+    }
+    val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        answerFileChooser(chosenFiles(context, result.data.takeIf { result.resultCode == Activity.RESULT_OK }))
+    }
+    val saveRequest = remember { arrayOfNulls<SaveAsRequest>(1) }
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        saveRequest[0]?.let { vm.files.onSaveAs(it, result.data?.data.takeIf { result.resultCode == Activity.RESULT_OK }) }
+        saveRequest[0] = null
+    }
+    LaunchedEffect(Unit) {
+        vm.files.saveAs.collect { request ->
+            saveRequest[0] = request
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(request.mime).putExtra(Intent.EXTRA_TITLE, request.name)
+            runCatching { saveLauncher.launch(intent) }.onFailure { vm.message("No se pudo abrir el selector de archivos.") }
+        }
+    }
+    LaunchedEffect(Unit) {
+        vm.files.shares.collect { file ->
+            val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+            val send = Intent(Intent.ACTION_SEND)
+                .setType(context.contentResolver.getType(uri) ?: "image/*")
+                .putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(Intent.createChooser(send, "Compartir imagen"))
+        }
+    }
+    DisposableEffect(pool) {
+        pool.onFileChooser = { callback, params ->
+            answerFileChooser(null)
+            fileCallback[0] = callback
+            runCatching { fileLauncher.launch(fileChooserIntent(params)) }.onFailure {
+                fileCallback[0] = null
+                vm.message("No se pudo abrir el selector de archivos.")
+            }.isSuccess
+        }
+        pool.onFullscreen = { view, callback ->
+            fullscreen = if (view != null && callback != null) FullscreenRequest(view, callback) else null
+        }
+        onDispose {
+            answerFileChooser(null)
+            pool.onFileChooser = null
+            pool.onFullscreen = null
+        }
+    }
+    fun leaveFullscreen() {
+        val video = fullscreen
+        fullscreen = null
+        video?.leave()
+    }
+    // Al cambiar de pestaña, el video deja la pantalla completa.
+    LaunchedEffect(tab?.id) { leaveFullscreen() }
 
     // La barra vuelve: página nueva o cambio de pestaña; queda fija en el inicio o si está
     // apagado en Ajustes. Con el teclado de un formulario de la página se oculta (deja sitio a la
@@ -291,7 +363,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
         onToggleTranslate = vm::toggleTranslate,
         onBack = ::back,
         onForward = { if (webView?.canGoForward() == true) webView.goForward() },
-        onReload = { webView?.reload() },
+        onReload = { if (state.gone) vm.reloadGonePage() else webView?.reload() },
         onShare = { shareLink(state.url) },
         onBookmark = { if (state.showHome) showBookmarksEditor = true else vm.toggleBookmark() },
         onNewTab = { vm.newTab(group = null) },
@@ -304,6 +376,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
         onAutoTranslateChange = { vm.setAutoTranslate(it) },
         onTranslateImagesChange = vm::setTranslateImages,
         onHistory = { context.startActivity(Intent(context, HistoryActivity::class.java)) },
+        onDownloads = vm.files::openDownloads,
         onImprove = vm::startImprove,
         onSettings = { context.startActivity(Intent(context, SettingsActivity::class.java)) },
         onAddressEditing = { addressEditing = it },
@@ -343,7 +416,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
         ) {
             Box(Modifier.fillMaxSize().padding(bottom = pageBottom)) {
                 if (tab != null && webView != null) {
-                    key(tab.id) {
+                    key(webView) {
                         AndroidView(
                             factory = { webView.also { (it.parent as? ViewGroup)?.removeView(it) } },
                             modifier = Modifier.fillMaxSize().statusBarsPadding(),
@@ -352,6 +425,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                         )
                     }
                 }
+                if (state.gone && !state.showHome) PageGone(onReload = vm::reloadGonePage)
                 if (state.showHome) {
                     HomeScreen(
                         theme = settings.theme,
@@ -374,7 +448,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
                     MascotOverlay(
                         level = settings.mascotLevel,
                         home = settings.mascotHome,
-                        shown = !showTabs && !imeVisible,
+                        shown = !showTabs && !imeVisible && fullscreen == null,
                         busy = state.improving ||
                             !state.showHome && state.translateEnabled && (state.progress < 100 || state.imagesBusy > 0),
                         tabCount = tabs.size,
@@ -468,20 +542,29 @@ fun BrowserScreen(vm: BrowserViewModel) {
             )
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(bottom = 88.dp))
         }
+        fullscreen?.let { video -> key(video) { FullscreenVideo(video.view, onExit = ::leaveFullscreen) } }
     }
 
-    linkMenu?.let { url ->
-        LinkMenu(
-            url = url,
-            onOpenInNewTab = { vm.openInBackground(url) },
-            onCopy = {
-                val clipboard = context.getSystemService(ClipboardManager::class.java)
-                clipboard?.setPrimaryClip(ClipData.newPlainText("Enlace", url))
-            },
-            onShare = { shareLink(url) },
-            onDismiss = { linkMenu = null },
+    fun linkActions(url: String) = LinkActions(
+        onOpenInNewTab = { vm.openInBackground(url) },
+        onCopy = {
+            val clipboard = context.getSystemService(ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(ClipData.newPlainText("Enlace", url))
+        },
+        onShare = { shareLink(url) },
+    )
+    linkMenu?.let { url -> LinkMenu(url = url, actions = linkActions(url), onDismiss = { linkMenu = null }) }
+    imageMenu?.let { menu ->
+        ImageMenuDialog(
+            menu = menu,
+            onToggle = { vm.toggleImage(menu.image.id) },
+            onSave = { vm.files.saveImage(menu) },
+            onShare = { vm.files.shareImage(menu) },
+            linkActions = menu.image.link?.let(::linkActions),
+            onDismiss = vm.files::dismissImageMenu,
         )
     }
+    pendingDownload?.let { DownloadDialog(it, onConfirm = vm.files::confirmDownload, onDismiss = vm.files::dismissDownload) }
     modelPrompt?.let { prompt ->
         ModelDownloadDialog(prompt, onConfirm = vm::confirmModelDownload, onDismiss = vm::dismissModelPrompt)
     }
@@ -505,6 +588,28 @@ fun BrowserScreen(vm: BrowserViewModel) {
             onMove = { b, delta -> vm.moveBookmark(b.id, delta) },
         )
     }
+}
+
+/** Video que pidió pantalla completa. */
+private class FullscreenRequest(val view: View, private val callback: WebChromeClient.CustomViewCallback) {
+    fun leave() = callback.onCustomViewHidden()
+}
+
+private fun fileChooserIntent(params: WebChromeClient.FileChooserParams): Intent {
+    val types = AcceptTypes.toMimeTypes(params.acceptTypes.orEmpty().toList(), MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
+    return Intent(Intent.ACTION_GET_CONTENT)
+        .addCategory(Intent.CATEGORY_OPENABLE)
+        .setType(types.singleOrNull() ?: "*/*")
+        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE)
+        .apply { if (types.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray()) }
+}
+
+/** Archivos elegidos; solo contenido de otras apps, nunca rutas ni archivos internos de Reina. */
+private fun chosenFiles(context: Context, data: Intent?): Array<Uri>? {
+    val clip = data?.clipData
+    val uris = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } else listOfNotNull(data?.data)
+    return uris.filter { it.scheme == "content" && it.authority?.startsWith(context.packageName) != true }
+        .toTypedArray().takeIf { it.isNotEmpty() }
 }
 
 private data class BookmarkDialog(val bookmark: Bookmark?)

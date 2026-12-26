@@ -1,9 +1,11 @@
 package com.astar.reina.ui.settings
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.astar.reina.core.AppContainer
 import com.astar.reina.data.adblock.BlocklistInfo
+import com.astar.reina.data.local.BookmarkBackup
 import com.astar.reina.data.settings.Secret
 import com.astar.reina.domain.QuotaStatus
 import com.astar.reina.domain.model.AppSettings
@@ -19,6 +21,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 
 /** Estado de «Actualizar lista»: [ok] null mientras corre. */
 data class BlocklistUpdate(val running: Boolean, val ok: Boolean? = null, val text: String = "")
@@ -71,6 +77,45 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setMascotLevel(v: MascotLevel) = viewModelScope.launch { container.settings.setMascotLevel(v) }
     fun setHomeBackground(v: HomeBackgroundRotation) = viewModelScope.launch { container.settings.setHomeBackground(v) }
     fun removeExemptSite(site: String) = viewModelScope.launch { container.settings.setAdBlockExempt(site, false) }
+
+    private val _backupResult = MutableStateFlow<String?>(null)
+    /** Resultado de exportar o importar favoritos. */
+    val backupResult: StateFlow<String?> = _backupResult.asStateFlow()
+
+    fun exportBookmarks(target: Uri) = viewModelScope.launch {
+        val count = withContext(Dispatchers.IO) {
+            runCatching {
+                val items = container.bookmarks.backup()
+                val out = container.contentResolver.openOutputStream(target, "wt") ?: error("sin salida")
+                out.use { it.write(BookmarkBackup.encode(items).toByteArray()) }
+                items.size
+            }.getOrNull()
+        }
+        _backupResult.value = if (count == null) "No se pudo guardar el respaldo." else "Respaldo guardado: ${if (count == 1) "1 favorito" else "$count favoritos"}."
+    }
+
+    fun importBookmarks(source: Uri) = viewModelScope.launch {
+        _backupResult.value = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = container.contentResolver.openInputStream(source)?.use { it.readAtMost(BookmarkBackup.MAX_BYTES) }
+                val items = bytes?.let { BookmarkBackup.decode(String(it)) } ?: return@runCatching "Ese archivo no es un respaldo de favoritos de Reina."
+                val added = container.bookmarks.restore(items)
+                "Favoritos añadidos: $added. Ya estaban: ${items.size - added}."
+            }.getOrDefault("No se pudo leer el archivo.")
+        }
+    }
+
+    /** Null si pasa de [max] bytes. */
+    private fun InputStream.readAtMost(max: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val n = read(buffer)
+            if (n < 0) return out.toByteArray()
+            out.write(buffer, 0, n)
+            if (out.size() > max) return null
+        }
+    }
 
     fun updateBlocklist() {
         if (_blocklistUpdate.value?.running == true) return

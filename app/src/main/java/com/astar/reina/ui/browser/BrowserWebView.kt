@@ -9,6 +9,9 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.view.View
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -35,6 +38,18 @@ interface BrowserEvents {
 
     /** La página quiere abrir otra app ([label]); [launch] la abre si el usuario acepta. */
     fun onExternalRequest(label: String, launch: () -> Unit)
+
+    /** La página ofrece un archivo. */
+    fun onDownload(url: String, userAgent: String?, disposition: String?, mime: String?, size: Long)
+
+    /** «Elegir archivo» de un formulario. False si no se puede abrir el selector. */
+    fun onFileChooser(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean
+
+    /** Un video pide pantalla completa ([view]) o la deja (null). */
+    fun onFullscreen(view: View?, callback: WebChromeClient.CustomViewCallback?)
+
+    /** Android cerró el proceso que dibujaba la página: la WebView ya no sirve. */
+    fun onRenderGone()
 
     /** La página abre una ventana nueva tras un toque (target=_blank, window.open). */
     fun onNewWindow(url: String, tappedLink: Boolean)
@@ -100,6 +115,12 @@ fun createBrowserWebView(
             events.onPageStarted(url)
         }
 
+        // Sin esto, Android cierra la app entera.
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            events.onRenderGone()
+            return true
+        }
+
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             events.onHistoryChanged(url, view.canGoBack(), view.canGoForward())
         }
@@ -119,6 +140,12 @@ fun createBrowserWebView(
             return true
         }
 
+        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams) =
+            events.onFileChooser(callback, params)
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) = events.onFullscreen(view, callback)
+        override fun onHideCustomView() = events.onFullscreen(null, null)
+
         override fun onProgressChanged(view: WebView, newProgress: Int) = events.onProgress(newProgress)
         override fun onReceivedTitle(view: WebView, title: String?) = events.onTitle(title.orEmpty())
         override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
@@ -127,9 +154,7 @@ fun createBrowserWebView(
         }
     }
 
-    setDownloadListener { _, _, _, _, _ ->
-        events.onMessage("Las descargas aún no están disponibles en Reina.")
-    }
+    setDownloadListener { url, userAgent, disposition, mime, size -> events.onDownload(url, userAgent, disposition, mime, size) }
 }
 
 /**
@@ -157,6 +182,11 @@ private fun captureNewWindowUrl(opener: WebView, tappedLink: Boolean, onUrl: (St
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             if (url != "about:blank") finish(url)
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            finish(null)
+            return true
         }
     }
     // Si la ventana nunca navega (about:blank + document.write), se descarta.

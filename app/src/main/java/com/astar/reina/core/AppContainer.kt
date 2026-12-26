@@ -3,7 +3,9 @@ package com.astar.reina.core
 import android.content.Context
 import com.astar.reina.data.adblock.AdBlocker
 import com.astar.reina.data.image.AndroidImageRenderer
+import com.astar.reina.data.download.Downloader
 import com.astar.reina.data.image.AndroidSeamStitcher
+import com.astar.reina.data.image.ImageExporter
 import com.astar.reina.data.image.DiskRenderedImageStore
 import com.astar.reina.data.image.ImageBytesCache
 import com.astar.reina.data.image.ImageFetcher
@@ -78,6 +80,9 @@ class AppContainer(context: Context) {
     val tabThumbnails by lazy { TabThumbnailStore(appContext, appScope) }
     val ocrEngine by lazy { MlKitOcrEngine() }
     val ocrCache by lazy { RoomOcrCache(database.ocrCacheDao()) }
+    val imageExporter by lazy { ImageExporter(appContext) }
+    val downloader by lazy { Downloader(appContext) }
+    val contentResolver get() = appContext.contentResolver
     val renderedImages by lazy { DiskRenderedImageStore(appContext) }
     val translateImage by lazy {
         val renderer = AndroidImageRenderer(appContext)

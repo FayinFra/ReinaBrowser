@@ -38,5 +38,10 @@ class BookmarkRepository(private val dao: BookmarkDao) {
         dao.reorder(ids)
     }
 
+    suspend fun backup(): List<BackupBookmark> = dao.getAll().map { BackupBookmark(it.title, it.url, it.iconPng) }
+
+    /** Añade al final los que faltan, en su orden; los que ya están no se tocan. Devuelve cuántos añadió. */
+    suspend fun restore(items: List<BackupBookmark>): Int = items.count { add(it.title, it.url, it.iconPng) }
+
     private fun BookmarkEntity.toDomain() = Bookmark(id, title, url, iconPng, position)
 }

@@ -85,7 +85,7 @@ Notas del build:
 
 ```
 com.astar.reina   (applicationId y namespace)
-├── core/            TextNormalizer, Hashing, UrlResolver, SharedText, TextChunker, Sites, AppContainer,
+├── core/            FileNames, AcceptTypes, TextNormalizer, Hashing, UrlResolver, SharedText, TextChunker, Sites, AppContainer,
 │                    DebugLog (solo debug)
 ├── domain/
 │   ├── model/       Translation, OcrBlock, TranslatedImage, EngineMode, ProviderId
@@ -101,8 +101,9 @@ com.astar.reina   (applicationId y namespace)
 │   ├── local/       Room: caché, caché de OCR, historial, uso de cuota (+ limpieza LRU)
 │   ├── settings/    SettingsRepository (DataStore), SecretStore (Keystore), TabStore
 │   ├── ocr/         MlKitOcrEngine, TilePlanner (franjas solapadas), RoomOcrCache
+│   ├── download/    Downloader (gestor de descargas del sistema)
 │   ├── langid/      MlKitLanguageIdentifier
-│   ├── image/       AndroidImageRenderer, AndroidSeamStitcher, PixelAnalysis, FontFitter, ImageFormat, ImageFetcher,
+│   ├── image/       AndroidImageRenderer, AndroidSeamStitcher, ImageExporter, PixelAnalysis, FontFitter, ImageFormat, ImageFetcher,
 │   │                InterceptPolicy, HomeBackgroundStore, TabThumbnailStore, cachés
 │   ├── adblock/     DomainBlocklist, NavigationGuard, AdBlocker
 │   ├── webbridge/   PageTranslationBridge, ImageTranslationQueue, RenderedImageServer
@@ -111,7 +112,8 @@ com.astar.reina   (applicationId y namespace)
 ├── ui/
 │   ├── browser/     BrowserScreen, BrowserViewModel (pestañas), WebViewPool, TabSwitcher,
 │   │                GroupDialogs, TabRules, TabGroupRules, GroupColors, CosmeticFilter, BottomPanel,
-│   │                TabGroupStrip, ToolbarAutoHide
+│   │                TabGroupStrip, ToolbarAutoHide, FileActions (descargas e imágenes), PageDialogs,
+│   │                RenderRecovery
 │   ├── home/        HomeScreen, HomeWallpaper, HomeBackgroundPicker
 │   ├── bookmarks/, history/, settings/, about/, image/
 │   ├── mascot/      MascotBrain (comportamiento, lógica pura), ClimbPlanner (zigzag, lógica pura),
@@ -161,7 +163,7 @@ TextRegionPlanner: globos = un bloque; tablas y recetas por línea/celda (númer
   ↓
 AndroidImageRenderer: rellena con el fondo muestreado, cubre restos de letras y dibuja el texto ajustado con contraste
   ↓
-JS sustituye src/srcset y conserva el original (pulsación larga = alternar)
+JS sustituye src/srcset y conserva el original (pulsación larga = menú de imagen)
 ```
 
 Reglas:
@@ -248,6 +250,19 @@ Reglas:
 - Pulsación larga en un enlace: abrir en una pestaña nueva en segundo plano (aviso «Ver»), copiar o compartir.
 - «Atrás» sin historial en una pestaña abierta por otra la cierra y vuelve a la de origen.
 
+### Archivos, video y memoria
+- **Descargas** (`Downloader`, `FileActions`):
+  - siempre se pregunta antes, con nombre y tamaño, y con advertencia si es una app; solo una pregunta a la vez;
+  - Android 10+: gestor de descargas del sistema, a «Descargas», con las cookies y el Referer de la página. Android 8 y 9: el usuario elige dónde guardar y se copia con OkHttp (la otra vía pediría permiso de almacenamiento);
+  - una pestaña abierta solo para el archivo (`target=_blank`) se cierra;
+  - `blob:` y `data:` no se descargan: se avisa.
+- **Nombre del archivo** (`FileNames`, lógica pura): `Content-Disposition` o la dirección, sin rutas ni caracteres de cambio de sentido.
+- **Subir archivos:** selector del sistema (`ACTION_GET_CONTENT`). Siempre se responde a la página, también al cancelar; si no, no vuelve a abrirlo. Solo se aceptan `content://` de otras apps. Sin cámara.
+- **Video a pantalla completa:** `FullscreenVideo` tapa toda la pantalla, sin barras y girando con el teléfono; «Atrás» o cambiar de pestaña salen.
+- **Menú de imagen** (pulsación larga): ver original o traducida, guardar, compartir y, si lleva a otra página, las opciones del enlace. Lo pide `translator.js` (`imageMenu`), solo con toques reales; los iconos de menos de 60 px quedan para el menú de enlace. Se guarda lo que se ve.
+- **Página cerrada por memoria:** `onRenderProcessGone` siempre devuelve `true`; si no, Android cierra la app entera (también en la WebView temporal de ventanas nuevas). La pestaña visible se recarga sola, y si se repite antes de 1 min se queda en «Esta página se cerró · Recargar» (`RenderRecovery`, lógica pura). Todas las WebViews comparten proceso: las demás se crean de nuevo al entrar en ellas, sin su historial de «Atrás».
+- **Respaldo de favoritos** (Ajustes › Favoritos; `BookmarkBackup`, lógica pura): JSON con nombre, dirección, icono y orden. Importar solo añade los que faltan y descarta lo que no sea `http(s)`.
+
 ### Barra inferior que se oculta
 - Como Chrome: sigue al scroll px a px (se oculta al bajar, vuelve al subir) y al terminar el gesto se acomoda del todo visible u oculta. Lógica pura en `ToolbarAutoHide`.
 - La barra flota sobre la página; la WebView solo cambia de tamaño al cruzar el 0 (ocupa también el sitio de la barra en cuanto esta empieza a bajar y lo devuelve cuando se ve del todo), no en cada fotograma.
@@ -309,7 +324,7 @@ Reglas:
   - sin extensiones;
   - Google bloquea el inicio de sesión con cuenta de Google;
   - sesiones separadas de Chrome;
-  - descargas, subida de archivos y video a pantalla completa se implementan aparte.
+  - sin descargas de archivos creados por la página (`blob:`).
 - **Seguridad del WebView:** Safe Browsing activo, `allowFileAccess=false` y sin acceso a contenido local.
 
 ## Fases de desarrollo y pruebas
@@ -333,6 +348,7 @@ El trabajo se organizó en fases. Cada una se cerró con:
 | 11. Selector de pestañas | Grupos como tarjetas con mosaico, color del grupo a pantalla completa, buscador, «Deshacer» y miniaturas guardadas | 192 | Hecha |
 | 12. Tira del grupo | Pestañas del grupo en la barra inferior, cerrar sin salir del grupo, iconos de sitios guardados | 196 | Hecha |
 | 13. Globos cortados | Texto repartido entre dos imágenes apiladas (webtoons) | 203 | Hecha |
+| 14. Archivos y memoria | Descargas, subir archivos, video a pantalla completa, menú de imagen, respaldo de favoritos, recuperación de páginas cerradas por memoria | 214 | Hecha |
 
 ### Pruebas por fase
 
@@ -381,7 +397,7 @@ El trabajo se organizó en fases. Cada una se cerró con:
   - redirección JS tardía;
   - excepción por sitio;
   - «Actualizar lista».
-- **Pendiente:** sitios reales con anuncios agresivos y logins OAuth.
+- **Pendiente:** sitios reales con anuncios agresivos, e iniciar sesión en sitios con el bloqueo activo (contraseña y OAuth). Se omitió a propósito antes de la 1.3 por no ser prioritario; si un inicio de sesión falla, probar primero con «Bloquear anuncios aquí» apagado.
 
 **Fase 6**
 - **Unitarias:** `TabRulesTest`: qué pestaña queda activa al cerrar y qué WebView hibernar (LRU, nunca la visible).
@@ -447,6 +463,13 @@ El trabajo se organizó en fases. Cada una se cerró con:
 - **Manuales (dispositivo físico, Android 15, 720×1600):** ocho uniones reales de un webtoon servidas por `adb reverse`, con el globo entero y sin marca en el corte; alternar original y traducción; vecina que carga tarde y corrige la imagen de arriba; el mismo episodio en m.webtoons.com.
 - **Pendiente:** webtoons en coreano y «Texto de imágenes con la nube».
 
+**Fase 14**
+- **Unitarias:** `FileNamesTest` (nombre del servidor o de la dirección, rutas y caracteres engañosos, apps), `AcceptTypesTest`, `RenderRecoveryTest` (una recarga y para) y `BookmarkBackupTest` (ida y vuelta, archivos ajenos, direcciones no web).
+- **Manuales (dispositivo físico, Android 15, 720×1600), con una página sintética por `adb reverse`:** descarga con cookie y nombre con acentos, desde `_blank` (la pestaña se cierra), aviso de app y de `blob:`; subir uno y dos archivos, y repetir tras cancelar; menú de imagen con y sin enlace, guardar la traducida y abrir compartir; video a pantalla completa y «Atrás»; memoria agotada de verdad una vez (se recarga) y dos seguidas (se detiene y «Recargar» funciona); exportar, importar, repetir la importación y rechazar otro archivo.
+- **Actualización 1.2 → 1.3 con el APK final:** se conservan favoritos con icono, tema, pestañas, historial y modelos; las lecturas guardadas desaparecen.
+- **Pendiente:** girar el video, y guardar en Android 8 y 9 (sin prioridad: los teléfonos en uso tienen Android 15).
+- La pulsación larga nativa va antes que la de la página: si la WebView la consume, no llega `contextmenu` (por eso las imágenes devuelven `false`).
+
 **Pendiente general:** webtoons reales probados en m.webtoons.com (texto de imágenes traducido).
 
 ## Firma y distribución
@@ -463,3 +486,4 @@ El trabajo se organizó en fases. Cada una se cerró con:
   | 1.0 | 1 | Fases 1–4 |
   | 1.1 | 2 | Bloqueo de anuncios y pestañas |
   | 1.2 | 3 | Grupos de pestañas, corrección de lenguas hermanas y mascota |
+  | 1.3 | 4 | Fases 9–14: selector de pestañas y tira del grupo, fondos del inicio, barra que se oculta, globos cortados, descargas, archivos, video, menú de imagen, respaldo de favoritos; sin «Continuar leyendo» |

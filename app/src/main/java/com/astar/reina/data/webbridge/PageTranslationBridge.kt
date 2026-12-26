@@ -25,6 +25,18 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
 
+/** Imagen que el usuario mantuvo pulsada. [renderedKey]: su traducción guardada, si la tiene. */
+data class PageImage(
+    val id: Int,
+    val src: String,
+    val renderedKey: String?,
+    /** Ahora se ve la versión traducida. */
+    val translated: Boolean,
+    val canToggle: Boolean,
+    /** Dirección a la que lleva, si es un enlace. */
+    val link: String?,
+)
+
 /**
  * Puente entre translator.js y Kotlin vía WebMessageListener (no addJavascriptInterface).
  *
@@ -49,6 +61,8 @@ class PageTranslationBridge(
         fun onModelsRequired(languages: Set<String>)
         fun onSegmentsTranslated(count: Int)
         fun onImageTranslated()
+        /** Pulsación larga sobre una imagen de [pageUrl]. */
+        fun onImageMenu(image: PageImage, pageUrl: String?)
         /** «Mejorar traducción»: empezó ([started]) o terminó el envío de un párrafo a la nube. */
         fun onImproveStarted()
         /** [ok] = se mejoró; [cloudError] = se recurrió a ML Kit; [nothing] = el toque no cayó en texto. */
@@ -134,6 +148,7 @@ class PageTranslationBridge(
             "hello" -> onHello(json, replyProxy)
             "batch" -> onBatch(json, replyProxy)
             "image" -> onImage(json, replyProxy)
+            "imageMenu" -> onImageMenu(json, replyProxy)
             "imageSkip" -> if (DebugLog.enabled) {
                 DebugLog.d("Imagen omitida (${json.optString("reason").take(40)}): ${json.optString("src").take(300)}")
             }
@@ -203,13 +218,13 @@ class PageTranslationBridge(
     private fun onImage(json: JSONObject, replyProxy: JavaScriptReplyProxy) {
         val id = json.optInt("id", -1)
         val src = json.optString("src")
-        if (id < 0 || !isPageImage(src)) return
+        if (id < 0 || !isWebAddress(src)) return
         val pageLang = json.optString("pageLang").takeIf { it.isNotBlank() && it != "null" }
         val distance = json.optInt("distance", 0).coerceAtLeast(0)
         imageQueue.submit(
             ImageTranslationQueue.Job(owner, generation, id, src, pageUrl, pageLang, distance,
-                above = json.optString("above").takeIf(::isPageImage),
-                below = json.optString("below").takeIf(::isPageImage),
+                above = json.optString("above").takeIf(::isWebAddress),
+                below = json.optString("below").takeIf(::isWebAddress),
             ) { outcome ->
                 val reply = JSONObject().put("type", "imageResult").put("id", id)
                 when (outcome) {
@@ -233,7 +248,25 @@ class PageTranslationBridge(
         )
     }
 
-    private fun isPageImage(src: String) = src.length <= MAX_URL_CHARS &&
+    private fun onImageMenu(json: JSONObject, replyProxy: JavaScriptReplyProxy) {
+        if (replyProxy !== proxy) return // mensaje de una página anterior
+        val src = json.optString("src").takeIf(::isWebAddress) ?: return
+        val key = renderedServer.keyOf(json.optString("url"))
+        val image = PageImage(
+            id = json.optInt("id", -1),
+            src = src,
+            renderedKey = key,
+            translated = key != null && json.optBoolean("translated"),
+            canToggle = key != null && json.optBoolean("canToggle"),
+            link = json.optString("link").takeIf(::isWebAddress),
+        )
+        listener.onImageMenu(image, pageUrl)
+    }
+
+    /** Alterna original/traducida en la imagen del último menú. */
+    fun toggleImage(id: Int) = send(proxy, JSONObject().put("type", "toggleImage").put("id", id))
+
+    private fun isWebAddress(src: String) = src.length <= MAX_URL_CHARS &&
         (src.startsWith("https://") || src.startsWith("http://")) && !src.contains(RenderedImageServer.HOST)
 
     private fun onImprove(json: JSONObject, replyProxy: JavaScriptReplyProxy) {

@@ -798,9 +798,7 @@ private fun TabCard(
 @Composable
 fun LinkMenu(
     url: String,
-    onOpenInNewTab: () -> Unit,
-    onCopy: () -> Unit,
-    onShare: () -> Unit,
+    actions: LinkActions,
     onDismiss: () -> Unit,
 ) {
     val colors = LocalReinaColors.current
@@ -810,19 +808,24 @@ fun LinkMenu(
             Text(url, style = MaterialTheme.typography.bodyMedium, color = colors.muted, maxLines = 3, overflow = TextOverflow.Ellipsis)
         },
         text = {
-            Column {
-                LinkMenuItem(Icons.Rounded.Tab, "Abrir en pestaña nueva") { onOpenInNewTab(); onDismiss() }
-                LinkMenuItem(Icons.Rounded.ContentCopy, "Copiar enlace") { onCopy(); onDismiss() }
-                LinkMenuItem(Icons.Rounded.Share, "Compartir enlace") { onShare(); onDismiss() }
-            }
+            Column { LinkMenuItems(actions, onDismiss) }
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
 }
 
+class LinkActions(val onOpenInNewTab: () -> Unit, val onCopy: () -> Unit, val onShare: () -> Unit)
+
 @Composable
-private fun LinkMenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+internal fun LinkMenuItems(actions: LinkActions, onDismiss: () -> Unit) {
+    LinkMenuItem(Icons.Rounded.Tab, "Abrir en pestaña nueva") { actions.onOpenInNewTab(); onDismiss() }
+    LinkMenuItem(Icons.Rounded.ContentCopy, "Copiar enlace") { actions.onCopy(); onDismiss() }
+    LinkMenuItem(Icons.Rounded.Share, "Compartir enlace") { actions.onShare(); onDismiss() }
+}
+
+@Composable
+internal fun LinkMenuItem(icon: ImageVector, label: String, onClick: () -> Unit) {
     val colors = LocalReinaColors.current
     MenuRow(leading = { Icon(icon, null, tint = colors.ink) }, label = label, onClick = onClick)
 }

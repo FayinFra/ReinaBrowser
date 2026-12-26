@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -91,6 +92,7 @@ class BottomPanelActions(
     val onAutoTranslateChange: (Boolean) -> Unit,
     val onTranslateImagesChange: (Boolean) -> Unit,
     val onHistory: () -> Unit,
+    val onDownloads: () -> Unit,
     val onImprove: () -> Unit,
     val onSettings: () -> Unit,
     val onToggleSiteAdBlock: () -> Unit,
@@ -396,6 +398,11 @@ private fun NavRow(
                     text = { Text("Historial de traducciones") },
                     leadingIcon = { Icon(Icons.Rounded.History, null) },
                     onClick = { menu = false; actions.onHistory() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Descargas") },
+                    leadingIcon = { Icon(Icons.Rounded.Download, null) },
+                    onClick = { menu = false; actions.onDownloads() },
                 )
                 DropdownMenuItem(
                     text = { Text("Ajustes") },

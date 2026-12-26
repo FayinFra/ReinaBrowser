@@ -21,6 +21,7 @@
   var MAX_SEGMENT = 5000;
   var SAMPLE_CHARS = 1500;
   var MIN_IMAGE_PX = 120;
+  var MIN_MENU_PX = 60;          // imágenes menores (iconos) no tienen menú propio
   var MAX_IMG_RETRIES = 2;       // reintentos automáticos de una imagen que falló
   var IMG_RETRY_DELAY_MS = 4000; // por reintento (4 s, 8 s)
   var MAX_SEAM_GAP = 2;          // px CSS entre dos imágenes apiladas para considerarlas una sola
@@ -596,16 +597,37 @@
     if (imagesActive()) observeImg(img);
   }
 
-  // Pulsación larga sobre una imagen traducida: alternar original/traducida (solo esa imagen).
+  // Pulsación larga sobre una imagen: menú de Reina (ver original, guardar, compartir, enlace).
+  var menuImg = null;
+  var menuId = 0;
+
   document.addEventListener('contextmenu', function (e) {
     var img = e.target;
-    if (!img || img.tagName !== 'IMG') return;
+    if (!e.isTrusted || !img || img.tagName !== 'IMG') return;
     var st = imgState.get(img);
-    if (!st || st.status !== 'done') return;
+    var done = !!st && st.status === 'done' && !!st.url;
+    var src = done ? st.src : originalSrc(img);
+    if (!/^https?:/i.test(src)) return;
+    var r = img.getBoundingClientRect();
+    if (!done && Math.min(r.width, r.height) < MIN_MENU_PX) return; // iconos: menú del enlace, si lo hay
     e.preventDefault();
-    st.showOriginal = !st.showOriginal;
-    if (st.showOriginal) restoreImage(img, st); else applyImage(img, st);
+    var link = img.closest('a[href]');
+    menuImg = img;
+    var msg = {
+      type: 'imageMenu', id: ++menuId, src: src,
+      translated: done && st.applied, canToggle: done && imagesActive()
+    };
+    if (done) msg.url = st.url;
+    if (link && /^https?:/i.test(link.href)) msg.link = link.href;
+    post(msg);
   }, true);
+
+  function toggleMenuImage(id) {
+    var st = menuImg && id === menuId ? imgState.get(menuImg) : null;
+    if (!st || st.status !== 'done') return;
+    st.showOriginal = st.applied;
+    if (st.showOriginal) restoreImage(menuImg, st); else applyImage(menuImg, st);
+  }
 
   // Si la imagen traducida no carga, volver a la original.
   document.addEventListener('error', function (e) {
@@ -696,6 +718,9 @@
         break;
       case 'imageResult':
         onImageResult(msg);
+        break;
+      case 'toggleImage':
+        toggleMenuImage(msg.id);
         break;
       case 'improveMode':
         improveMode = !!msg.value;

@@ -1,15 +1,14 @@
 package com.astar.reina.ui.image
 
-import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
-import android.provider.MediaStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.astar.reina.core.AppContainer
+import com.astar.reina.data.image.ExportedImage
 import com.astar.reina.domain.model.EngineMode
 import com.astar.reina.domain.model.ImageOutcome
 import kotlinx.coroutines.flow.first
@@ -114,33 +113,13 @@ class ImageTranslateViewModel(
         }
     }
 
-    /** Archivo listo para compartir con otras apps (PNG si es pequeña; JPEG si es grande). */
-    suspend fun exportForSharing(): File? = withContext(Dispatchers.IO) {
-        val bytes = resultBytes() ?: return@withContext null
-        val dir = File(appContext.cacheDir, SHARED_DIR).apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val (encoded, ext) = encodeForExport(bytes) ?: return@withContext null
-        File(dir, "reina_traduccion.$ext").apply { writeBytes(encoded) }
-    }
+    /** Archivo listo para compartir con otras apps. */
+    suspend fun exportForSharing(): File? = exported()?.let { container.imageExporter.shareFile(it) }
 
-    /** Guarda en Imágenes/Reina (Android 10+; no requiere permisos). */
-    suspend fun saveToGallery(): Boolean = withContext(Dispatchers.IO) {
-        if (Build.VERSION.SDK_INT < 29) return@withContext false
-        val bytes = resultBytes() ?: return@withContext false
-        val (encoded, ext) = encodeForExport(bytes) ?: return@withContext false
-        val resolver = appContext.contentResolver
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "reina_${System.currentTimeMillis()}.$ext")
-            put(MediaStore.Images.Media.MIME_TYPE, if (ext == "png") "image/png" else "image/jpeg")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Reina")
-            put(MediaStore.Images.Media.IS_PENDING, 1)
-        }
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@withContext false
-        runCatching {
-            resolver.openOutputStream(uri)?.use { it.write(encoded) } ?: error("sin salida")
-            resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
-        }.onFailure { resolver.delete(uri, null, null) }.isSuccess
-    }
+    suspend fun saveToGallery(): Boolean = exported()?.let { container.imageExporter.saveToGallery(it) } ?: false
+
+    private suspend fun exported(): ExportedImage? =
+        withContext(Dispatchers.IO) { resultBytes() }?.let { container.imageExporter.prepare(it) }
 
     private fun resultBytes(): ByteArray? = resultKey?.let { container.renderedImages.open(it)?.readBytes() }
 
@@ -192,7 +171,6 @@ class ImageTranslateViewModel(
     }
 
     companion object {
-        const val SHARED_DIR = "shared"
         private const val MAX_INPUT_BYTES = 40 * 1024 * 1024
         private const val MAX_DISPLAY_PIXELS = 8_000_000L
         private const val THUMB_WIDTH = 256
@@ -206,15 +184,6 @@ class ImageTranslateViewModel(
             var sample = 1
             while (bounds.outWidth.toLong() * bounds.outHeight / (sample.toLong() * sample) > MAX_DISPLAY_PIXELS) sample *= 2
             return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-        }
-
-        private fun encodeForExport(bytes: ByteArray): Pair<ByteArray, String>? {
-            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-            val png = bitmap.width.toLong() * bitmap.height <= 4_000_000L
-            val out = ByteArrayOutputStream()
-            bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, out)
-            bitmap.recycle()
-            return out.toByteArray() to (if (png) "png" else "jpg")
         }
     }
 }
