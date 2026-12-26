@@ -23,6 +23,7 @@
   var MIN_IMAGE_PX = 120;
   var MAX_IMG_RETRIES = 2;       // reintentos automáticos de una imagen que falló
   var IMG_RETRY_DELAY_MS = 4000; // por reintento (4 s, 8 s)
+  var MAX_SEAM_GAP = 2;          // px CSS entre dos imágenes apiladas para considerarlas una sola
   var RENDERED_HOST = 'reina.invalid';
   var SKIP = 'script,style,noscript,code,pre,kbd,samp,textarea,input,select,option,svg,math,' +
     'template,iframe,canvas,[contenteditable=""],[contenteditable="true"],[translate="no"],.notranslate';
@@ -305,6 +306,8 @@
   // img -> { status, reqId, src, url, orig, applied, showOriginal, retries }
   //   status: new | sent | done | skip | failed | small (pequeña en pantalla; se vigila si crece)
   //   orig: atributos originales guardados al aplicar la traducción
+  //   above/below: vecinas pegadas que se enviaron con la última petición (globos cortados)
+  //   updating: ya resuelta, pedida otra vez con una vecina nueva; redo: repetir al terminar la actual
   var imgState = new WeakMap();
   var imgPending = new Map(); // reqId -> img
   var nextImgId = 1;
@@ -376,13 +379,64 @@
     st.status = 'sent';
     st.reqId = id;
     st.src = src;
-    imgPending.set(id, img);
+    st.updating = st.redo = false;
+    sendImage(img, st, rect, false);
+    // Las vecinas que se pidieron sin esta (aún no había cargado) se repiten con ella.
+    if (st.aboveImg) refreshSeam(st.aboveImg, 'below', src);
+    if (st.belowImg) refreshSeam(st.belowImg, 'above', src);
+    st.aboveImg = st.belowImg = null;
+  }
+
+  function sendImage(img, st, rect, update) {
+    imgPending.set(st.reqId, img);
+    st.aboveImg = stackedNeighbor(img, rect, -1);
+    st.belowImg = stackedNeighbor(img, rect, 1);
+    st.above = st.aboveImg ? originalSrc(st.aboveImg) : null;
+    st.below = st.belowImg ? originalSrc(st.belowImg) : null;
     var viewport = window.innerHeight || 0;
     var distance = rect.top > viewport ? rect.top - viewport : (rect.bottom < 0 ? -rect.bottom : 0);
-    post({
-      type: 'image', id: id, src: src, pageLang: pageLang,
+    var msg = {
+      type: 'image', id: st.reqId, src: st.src, pageLang: pageLang,
       w: Math.round(rect.width), h: Math.round(rect.height), distance: Math.round(distance)
-    });
+    };
+    if (st.above) msg.above = st.above;
+    if (st.below) msg.below = st.below;
+    if (update) msg.update = true;
+    post(msg);
+  }
+
+  function originalSrc(img) {
+    var st = imgState.get(img);
+    return st && st.applied && st.orig ? st.orig.current : (img.currentSrc || img.src);
+  }
+
+  /** Imagen ya cargada pegada por arriba (-1) o por abajo (1), del mismo ancho: webtoon partido en trozos. */
+  function stackedNeighbor(img, rect, direction) {
+    var imgs = document.images;
+    var index = Array.prototype.indexOf.call(imgs, img);
+    var other = index < 0 ? null : imgs[index + direction];
+    if (!other || !other.complete || other.naturalWidth < MIN_IMAGE_PX || other.naturalHeight < MIN_IMAGE_PX) return null;
+    if (!/^https?:/i.test(originalSrc(other))) return null;
+    var r = other.getBoundingClientRect();
+    var gap = direction > 0 ? r.top - rect.bottom : rect.top - r.bottom;
+    return Math.abs(gap) <= MAX_SEAM_GAP && Math.abs(r.left - rect.left) <= 1 && Math.abs(r.width - rect.width) <= 1
+      ? other : null;
+  }
+
+  /** [img] se pidió sin su vecina [side], que ahora es [src]: se vuelve a pedir sin quitar la traducción actual. */
+  function refreshSeam(img, side, src) {
+    var st = imgState.get(img);
+    if (!st || st[side] === src || !st.src) return;
+    if (st.status === 'sent' || st.updating) { st.redo = true; return; }
+    if (st.status === 'done' || st.status === 'skip') updateImage(img, st);
+  }
+
+  function updateImage(img, st) {
+    st.redo = false;
+    st.updating = true;
+    st.reqId = nextImgId++;
+    sendImage(img, st, img.getBoundingClientRect(), true);
+    st.aboveImg = st.belowImg = null;
   }
 
   function reportSkip(img, src, reason) {
@@ -418,7 +472,9 @@
     imgPending.delete(msg.id);
     if (!img) return;
     var st = imgState.get(img);
-    if (!st || st.reqId !== msg.id || st.status !== 'sent') return;
+    if (!st || st.reqId !== msg.id) return;
+    if (st.updating) { onImageUpdated(img, st, msg); return; }
+    if (st.status !== 'sent') return;
     if ((img.currentSrc || img.src) !== st.src && !st.applied) { // el sitio cambió la imagen entretanto
       st.status = 'new';
       observeImg(img);
@@ -434,6 +490,20 @@
       st.status = 'failed';
       if (msg.retry !== false) scheduleRetry(img, st);
     }
+    if (st.redo && (st.status === 'done' || st.status === 'skip')) updateImage(img, st);
+  }
+
+  /** Llegó la versión con la vecina nueva. Si falló o no hay nada que cambiar, se queda la que había. */
+  function onImageUpdated(img, st, msg) {
+    st.updating = false;
+    if (!st.applied && originalSrc(img) !== st.src) return; // el sitio la cambió; ya se vigila aparte
+    if (msg.status === 'done' && msg.url && msg.url !== st.url) {
+      st.status = 'done';
+      st.url = msg.url;
+      if (st.applied) img.setAttribute('src', st.url);
+      else if (imagesActive() && !st.showOriginal) applyImage(img, st);
+    }
+    if (st.redo) updateImage(img, st);
   }
 
   function attr(el, name) { return el.hasAttribute(name) ? el.getAttribute(name) : null; }
@@ -520,6 +590,8 @@
     st.url = null;
     st.showOriginal = false;
     st.retries = 0;
+    st.updating = st.redo = false;
+    st.above = st.below = null;
     if (imgResize) imgResize.unobserve(img);
     if (imagesActive()) observeImg(img);
   }

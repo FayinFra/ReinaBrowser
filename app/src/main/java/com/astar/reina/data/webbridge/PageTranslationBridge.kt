@@ -212,18 +212,19 @@ class PageTranslationBridge(
     private fun onImage(json: JSONObject, replyProxy: JavaScriptReplyProxy) {
         val id = json.optInt("id", -1)
         val src = json.optString("src")
-        if (id < 0 || src.length > MAX_URL_CHARS) return
-        if (!src.startsWith("https://") && !src.startsWith("http://")) return
-        if (src.contains(RenderedImageServer.HOST)) return
+        if (id < 0 || !isPageImage(src)) return
         val pageLang = json.optString("pageLang").takeIf { it.isNotBlank() && it != "null" }
         val distance = json.optInt("distance", 0).coerceAtLeast(0)
         imageQueue.submit(
-            ImageTranslationQueue.Job(owner, generation, id, src, pageUrl, pageLang, distance) { outcome ->
+            ImageTranslationQueue.Job(owner, generation, id, src, pageUrl, pageLang, distance,
+                above = json.optString("above").takeIf(::isPageImage),
+                below = json.optString("below").takeIf(::isPageImage),
+            ) { outcome ->
                 val reply = JSONObject().put("type", "imageResult").put("id", id)
                 when (outcome) {
                     is ImageOutcome.Rendered -> {
                         reply.put("status", "done").put("url", renderedServer.urlFor(outcome.key))
-                        listener.onImageTranslated()
+                        if (!json.optBoolean("update")) listener.onImageTranslated()
                     }
                     is ImageOutcome.NoChange -> reply.put("status", "skip")
                     // Sin reintento automático: se reintenta al descargar el modelo (retry()).
@@ -240,6 +241,9 @@ class PageTranslationBridge(
             }
         )
     }
+
+    private fun isPageImage(src: String) = src.length <= MAX_URL_CHARS &&
+        (src.startsWith("https://") || src.startsWith("http://")) && !src.contains(RenderedImageServer.HOST)
 
     private fun onImprove(json: JSONObject, replyProxy: JavaScriptReplyProxy) {
         val reqId = json.optInt("reqId", -1)

@@ -258,6 +258,7 @@ El proyecto se construyó por fases. Cada fase entregó funcionalidad usable, pr
 | 10 | Mascota exploradora | 13 | 189 |
 | 11 | Selector de pestañas renovado | 3 | 192 |
 | 12 | Tira de pestañas del grupo | 4 | 196 |
+| 13 | Globos cortados entre dos imágenes | 7 | 203 |
 
 ### Fase 1 — Núcleo
 
@@ -516,9 +517,17 @@ Incluye:
 
 **Pruebas manuales (dispositivo físico):** cambiar, crear, cerrar, deshacer, abrir el grupo, teclado, desplazamiento y reinicio.
 
+### Fase 13 — Globos cortados entre dos imágenes
+
+Los webtoons parten cada episodio en muchas imágenes apiladas, y el corte puede pasar por medio de un globo. Reina lee la unión de las dos, traduce el globo entero y reparte el mismo dibujo entre ambas.
+
+**Pruebas unitarias:** `SeamRulesTest` (qué texto cruza el corte y qué líneas quedan cubiertas) y `TranslateImageUseCaseTest` (globo traducido una sola vez y repartido).
+
+**Pruebas en el dispositivo:** ocho uniones reales de un webtoon, alternar original y traducción, imagen que carga tarde y un episodio en m.webtoons.com.
+
 ### Pendiente de validar
 
-- Sitios con anuncios agresivos. En webtoons reales (m.webtoons.com) el texto de las imágenes se traduce; queda por corregir un globo cuya primera línea va en negrita y no se une a la segunda.
+- Sitios con anuncios agresivos. En webtoons reales (m.webtoons.com) el texto de las imágenes se traduce.
 - Inicios de sesión OAuth con el bloqueo activo.
 - Azure y Google con claves reales.
 

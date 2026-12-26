@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Build
@@ -15,6 +16,7 @@ import androidx.core.content.res.ResourcesCompat
 import com.astar.reina.R
 import com.astar.reina.domain.TranslatedImageRenderer
 import com.astar.reina.domain.model.Box
+import com.astar.reina.domain.model.ImagePatch
 import com.astar.reina.domain.model.OcrResult
 import com.astar.reina.domain.model.RegionKind
 import com.astar.reina.domain.model.TranslatedRegion
@@ -34,7 +36,13 @@ class AndroidImageRenderer(context: Context) : TranslatedImageRenderer {
         else Typeface.create(base, Typeface.BOLD)
     }
 
-    override suspend fun render(bytes: ByteArray, ocr: OcrResult, regions: List<TranslatedRegion>): ByteArray? =
+    override suspend fun render(
+        bytes: ByteArray,
+        ocr: OcrResult,
+        regions: List<TranslatedRegion>,
+        patches: List<ImagePatch>,
+        lossless: Boolean,
+    ): ByteArray? =
         withContext(Dispatchers.Default) {
             var sample = 1
             while ((ocr.width.toLong() / sample) * (ocr.height.toLong() / sample) > MAX_PIXELS) sample *= 2
@@ -47,6 +55,7 @@ class AndroidImageRenderer(context: Context) : TranslatedImageRenderer {
             try {
                 val scale = bitmap.width.toFloat() / ocr.width
                 val canvas = Canvas(bitmap)
+                patches.forEach { drawPatch(canvas, it, scale) || return@withContext null }
                 // Obstáculos para el crecimiento: TODO el texto detectado (también números que no se traducen).
                 val allText = ocr.blocks.flatMap { b -> b.lines.map { it.box.scale(scale) } }
                 regions.forEach { region ->
@@ -54,11 +63,20 @@ class AndroidImageRenderer(context: Context) : TranslatedImageRenderer {
                     val obstacles = allText.filterNot { it.intersects(box) }
                     paintRegion(bitmap, canvas, region, box, obstacles, scale)
                 }
-                encode(bitmap)
+                encode(bitmap, lossless)
             } finally {
                 bitmap.recycle()
             }
         }
+
+    private fun drawPatch(canvas: Canvas, patch: ImagePatch, scale: Float): Boolean {
+        val strip = BitmapFactory.decodeByteArray(patch.strip, 0, patch.strip.size) ?: return false
+        val source = Rect(0, patch.from, strip.width, patch.from + patch.height)
+        val target = RectF(0f, patch.top * scale, strip.width * scale, (patch.top + patch.height) * scale)
+        canvas.drawBitmap(strip, source, target, Paint(Paint.FILTER_BITMAP_FLAG))
+        strip.recycle()
+        return true
+    }
 
     private fun paintRegion(
         bitmap: Bitmap,
@@ -150,8 +168,9 @@ class AndroidImageRenderer(context: Context) : TranslatedImageRenderer {
 
     /** WebP salvo en tiras más altas que su límite (16 383 px): entonces JPEG. */
     @Suppress("DEPRECATION")
-    private fun encode(bitmap: Bitmap): ByteArray? {
+    private fun encode(bitmap: Bitmap, lossless: Boolean): ByteArray? {
         val format = when {
+            lossless -> Bitmap.CompressFormat.PNG
             bitmap.width > WEBP_MAX_DIMENSION || bitmap.height > WEBP_MAX_DIMENSION -> Bitmap.CompressFormat.JPEG
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> Bitmap.CompressFormat.WEBP_LOSSY
             else -> Bitmap.CompressFormat.WEBP

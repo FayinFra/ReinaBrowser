@@ -47,6 +47,9 @@ data class TextRegion(val box: Box, val text: String, val kind: RegionKind, val 
 
 data class TranslatedRegion(val region: TextRegion, val translated: String)
 
+/** Filas [from] a [from]+[height] de la imagen [strip], que van en la fila [top] de la imagen destino. */
+class ImagePatch(val strip: ByteArray, val from: Int, val height: Int, val top: Int)
+
 sealed interface ImageOutcome {
     /** [key] identifica la imagen renderizada en RenderedImageStore. */
     data class Rendered(val key: String) : ImageOutcome

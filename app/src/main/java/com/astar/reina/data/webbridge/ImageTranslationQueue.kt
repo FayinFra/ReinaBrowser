@@ -36,6 +36,9 @@ class ImageTranslationQueue(
         val referer: String?,
         val pageLang: String?,
         val distance: Int,
+        /** Imágenes pegadas por arriba y por abajo (globos cortados entre dos imágenes). */
+        val above: String? = null,
+        val below: String? = null,
         val reply: (ImageOutcome) -> Unit,
     ) {
         internal var seq = 0L
@@ -123,7 +126,11 @@ class ImageTranslationQueue(
         val bytes = fetcher.fetch(job.src, job.referer) ?: return ImageOutcome.Failed(null)
         // Coreano (o idioma desconocido) → reconocedor coreano, que también lee alfabeto latino.
         val script = if (job.pageLang == null || job.pageLang == "ko") OcrScript.KOREAN else OcrScript.LATIN
-        return withContext(Dispatchers.Default) { translateImage(bytes, targetLang, job.pageLang, script, mode()) }
+        val above = job.above?.let { fetcher.fetch(it, job.referer) }
+        val below = job.below?.let { fetcher.fetch(it, job.referer) }
+        return withContext(Dispatchers.Default) {
+            translateImage(bytes, targetLang, job.pageLang, script, mode(), above, below)
+        }
     }
 
     private fun notifyBusy(owner: Long) {

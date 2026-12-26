@@ -29,7 +29,19 @@ interface TranslatedImageRenderer {
         bytes: ByteArray,
         ocr: com.astar.reina.domain.model.OcrResult,
         regions: List<com.astar.reina.domain.model.TranslatedRegion>,
+        /** Franjas ya traducidas que se copian antes de dibujar [regions]. */
+        patches: List<com.astar.reina.domain.model.ImagePatch> = emptyList(),
+        /** PNG en vez de WebP con pérdida (resultado intermedio). */
+        lossless: Boolean = false,
     ): ByteArray?
+}
+
+/** Unión de dos imágenes apiladas: [upperBand] filas de la de arriba y [lowerBand] de la de abajo. */
+class Seam(val strip: ByteArray, val upperBand: Int, val lowerBand: Int)
+
+interface SeamStitcher {
+    /** Null si no se pueden juntar (anchos distintos, formato) o si nada cruza la unión. */
+    suspend fun stitch(upper: ByteArray, lower: ByteArray): Seam?
 }
 
 interface RenderedImageStore {

@@ -3,6 +3,7 @@ package com.astar.reina.core
 import android.content.Context
 import com.astar.reina.data.adblock.AdBlocker
 import com.astar.reina.data.image.AndroidImageRenderer
+import com.astar.reina.data.image.AndroidSeamStitcher
 import com.astar.reina.data.image.DiskRenderedImageStore
 import com.astar.reina.data.image.ImageBytesCache
 import com.astar.reina.data.image.ImageFetcher
@@ -17,6 +18,7 @@ import com.astar.reina.data.provider.CloudHttp
 import com.astar.reina.data.provider.CloudRegistry
 import com.astar.reina.data.settings.SecretStore
 import com.astar.reina.domain.QuotaGuard
+import com.astar.reina.domain.SeamTranslator
 import com.astar.reina.data.local.RoomTranslationCache
 import com.astar.reina.data.provider.MlKitProvider
 import com.astar.reina.data.provider.ModelManager
@@ -80,6 +82,10 @@ class AppContainer(context: Context) {
     val ocrCache by lazy { RoomOcrCache(database.ocrCacheDao()) }
     val renderedImages by lazy { DiskRenderedImageStore(appContext) }
     val translateImage by lazy {
-        TranslateImageUseCase(ocrEngine, ocrCache, translateText, AndroidImageRenderer(appContext), renderedImages)
+        val renderer = AndroidImageRenderer(appContext)
+        TranslateImageUseCase(
+            ocrEngine, ocrCache, translateText, renderer, renderedImages,
+            SeamTranslator(AndroidSeamStitcher(), ocrEngine, ocrCache, translateText, renderer),
+        )
     }
 }

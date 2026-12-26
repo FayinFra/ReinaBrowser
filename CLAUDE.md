@@ -93,6 +93,7 @@ com.astar.reina   (applicationId y namespace)
 │   ├── TranslateBatchUseCase   lotes de segmentos de página, concurrencia limitada
 │   ├── TranslateImageUseCase   OCR → agrupar bloques → traducir → renderizar
 │   ├── TranslateManualTextUseCase   texto compartido / PROCESS_TEXT
+│   ├── SeamTranslator, SeamRules   globos cortados entre dos imágenes apiladas
 │   ├── TextRegionPlanner       globos como bloque; tablas y recetas por línea
 │   ├── QuotaGuard              corte al 90 % por proveedor y periodo
 │   └── Ports                   interfaces que implementa data/ (testeables con dobles)
@@ -101,7 +102,7 @@ com.astar.reina   (applicationId y namespace)
 │   ├── settings/    SettingsRepository (DataStore), SecretStore (Keystore), TabStore
 │   ├── ocr/         MlKitOcrEngine, TilePlanner (franjas solapadas), RoomOcrCache
 │   ├── langid/      MlKitLanguageIdentifier
-│   ├── image/       AndroidImageRenderer, PixelAnalysis, FontFitter, ImageFormat, ImageFetcher,
+│   ├── image/       AndroidImageRenderer, AndroidSeamStitcher, PixelAnalysis, FontFitter, ImageFormat, ImageFetcher,
 │   │                InterceptPolicy, HomeBackgroundStore, TabThumbnailStore, cachés
 │   ├── adblock/     DomainBlocklist, NavigationGuard, AdBlocker
 │   ├── webbridge/   PageTranslationBridge, ImageTranslationQueue, RenderedImageServer
@@ -171,6 +172,11 @@ Reglas:
 - Al sustituir una imagen sin `width`/`height` se fija solo `width` (un `height` la deformaría si el sitio fija el ancho por CSS).
 - Diagnóstico: en compilaciones debug (`DebugLog`, tag `Reina`) el log dice por qué no se traduce cada imagen. En release no se escribe nada.
 - Si un sitio no muestra imágenes por su detector de bloqueadores, la solución es la excepción «Bloquear anuncios aquí».
+- **Globos cortados entre dos imágenes** (webtoons: el episodio son muchas imágenes apiladas):
+  - `translator.js` envía con cada imagen sus vecinas ya cargadas (`above`/`below`) si están pegadas y miden lo mismo de ancho. Si una vecina carga después, la anterior se vuelve a pedir (`update`) sin quitar mientras tanto su traducción;
+  - `SeamTranslator` lee una franja con el final de una y el principio de la otra (`AndroidSeamStitcher`), traduce solo los textos que cruzan el corte (`SeamRules`, lógica pura) y los dibuja una vez; cada imagen copia su mitad (`ImagePatch`) y no traduce por su cuenta esas líneas;
+  - sin nada dibujado a los dos lados del corte no se hace OCR; sin texto que cruce, la imagen comparte el resultado guardado sin vecinas;
+  - no cubre un globo repartido entre tres imágenes ni textos que lleguen al borde exterior de la franja (se traducen por partes).
 - Las imágenes animadas (GIF, WebP, APNG) se omiten.
 - Las imágenes de fondo CSS, `<canvas>` y el video quedan fuera de alcance.
 - OCR:
@@ -327,6 +333,7 @@ El trabajo se organizó en fases. Cada una se cerró con:
 | 10. Mascota exploradora | Trepar en zigzag, bajar en zigzag o de un salto, salir por un lado y asomarse por un borde | 189 | Hecha |
 | 11. Selector de pestañas | Grupos como tarjetas con mosaico, color del grupo a pantalla completa, buscador, «Deshacer» y miniaturas guardadas | 192 | Hecha |
 | 12. Tira del grupo | Pestañas del grupo en la barra inferior, cerrar sin salir del grupo, iconos de sitios guardados | 196 | Hecha |
+| 13. Globos cortados | Texto repartido entre dos imágenes apiladas (webtoons) | 203 | Hecha |
 
 ### Pruebas por fase
 
@@ -436,7 +443,12 @@ El trabajo se organizó en fases. Cada una se cerró con:
 - **Manuales (dispositivo físico, Android 15, 720×1600):** cambiar, crear, cerrar y deshacer desde la tira; abrir el grupo con «⌃»; tira oculta con el teclado de la dirección y al desplazar, y deslizable con 8 pestañas; herencia del grupo por enlace `_blank`, `window.open` y segundo plano; iconos tras forzar el cierre.
 - **Pendiente:** cierre de la última del grupo desde la tira.
 
-**Pendiente general:** webtoons reales probados en m.webtoons.com (texto de imágenes traducido); falla un globo cuya primera línea va en negrita: no se une a la segunda («YOU SHOULD / Cabeza a casa»).
+**Fase 13**
+- **Unitarias:** `SeamRulesTest` (franja, qué texto cruza, líneas cubiertas, algo dibujado) y `TranslateImageUseCaseTest` (ampliación): globo traducido una vez y repartido, vecina sin texto cortado, vecina que no se puede juntar.
+- **Manuales (dispositivo físico, Android 15, 720×1600):** ocho uniones reales de un webtoon servidas por `adb reverse`, con el globo entero y sin marca en el corte; alternar original y traducción; vecina que carga tarde y corrige la imagen de arriba; el mismo episodio en m.webtoons.com.
+- **Pendiente:** webtoons en coreano y «Texto de imágenes con la nube».
+
+**Pendiente general:** webtoons reales probados en m.webtoons.com (texto de imágenes traducido).
 
 ## Firma y distribución
 

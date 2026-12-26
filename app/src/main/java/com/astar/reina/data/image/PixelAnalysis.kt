@@ -70,6 +70,10 @@ object PixelAnalysis {
         return rgb((r / n).toInt(), (g / n).toInt(), (bl / n).toInt())
     }
 
+    /** ¿Hay algo dibujado (no es un color liso) en [pixels] entre [from] y [until]? */
+    fun hasInk(pixels: IntArray, from: Int, until: Int, tolerance: Int = 60): Boolean =
+        (from until until).any { distance(pixels[it], pixels[from]) > tolerance }
+
     fun luminance(c: Int): Double {
         fun lin(v: Int): Double { val s = v / 255.0; return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4) }
         return 0.2126 * lin(red(c)) + 0.7152 * lin(green(c)) + 0.0722 * lin(blue(c))
