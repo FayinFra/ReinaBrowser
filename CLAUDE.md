@@ -111,7 +111,7 @@ com.astar.reina   (applicationId y namespace)
 │                    GoogleV2Provider
 ├── ui/
 │   ├── browser/     BrowserScreen, BrowserViewModel (pestañas), WebViewPool, TabSwitcher,
-│   │                GroupDialogs, TabRules, TabGroupRules, GroupColors, CosmeticFilter, BottomPanel,
+│   │                GroupDialogs, TabRules, TabGroupRules, TabDropRules, TabDrag, GroupColors, CosmeticFilter, BottomPanel,
 │   │                TabGroupStrip, ToolbarAutoHide, FileActions (descargas e imágenes), PageDialogs,
 │   │                RenderRecovery
 │   ├── home/        HomeScreen, HomeWallpaper, HomeBackgroundPicker
@@ -242,10 +242,16 @@ Reglas:
   - eliminar un grupo no cierra sus pestañas: pasan a «Sin grupo»; un grupo sin pestañas desaparece solo;
   - un enlace abierto en pestaña nueva hereda el grupo de su origen; «Nueva pestaña» desde dentro de un grupo entra en él, al final si la pestaña activa es de fuera (`TabGroupRules.insertionIndex`); el «+» de la barra y los enlaces de otras apps no tienen grupo;
   - pulsación larga en la tarjeta de una pestaña para añadirla, moverla o quitarla.
+- **Arrastrar y soltar** (`TabDropRules`, lógica pura; `TabDragState` y `tabDragGestures`): la pulsación larga levanta la tarjeta; si se suelta sin moverla, abre su menú.
+  - Pantalla principal: pestaña suelta sobre otra → diálogo «Grupo nuevo» (el grupo queda en el sitio de la de destino); sobre un grupo → entra en él. Un grupo sobre cualquier tarjeta solo cambia de sitio, nunca se mezcla. Las pestañas sueltas no se reordenan ahí, porque soltar sobre una tarjeta ya significa agrupar.
+  - Dentro de un grupo: sobre otra pestaña → ocupa su sitio; sobre la barra de arriba → sale del grupo. Si es la última se avisa antes de que el grupo se elimine (también con «Quitar del grupo»).
+  - Añadir y sacar pestañas ofrece «Deshacer» (`TabDropRules.restore`), que recupera también el grupo y respeta lo que cambió entretanto.
+  - Al buscar o seleccionar no se arrastra: la pulsación larga abre el menú, como con TalkBack.
+  - El gesto lo sigue el contenedor en el pase inicial, no la tarjeta: la lista se desplaza sola cerca de los bordes y la tarjeta original puede salir de ella.
 - Botones:
   - «+» abre una pestaña nueva;
   - el contador abre el selector, con «Cerrar todas» en su menú.
-- Enlaces de otras apps: abren una pestaña nueva, o usan la activa si está vacía.
+- Enlaces de otras apps: abren una pestaña nueva, o usan la activa si está vacía. Si el selector estaba abierto, se cierra (`externalOpened`).
 - `target=_blank` y `window.open`: abren una pestaña nueva solo tras un toque y si `NavigationGuard` lo permite; si no, aviso «Ventana emergente bloqueada · Abrir».
 - Pulsación larga en un enlace: abrir en una pestaña nueva en segundo plano (aviso «Ver»), abrirla en grupo, copiar o compartir.
   - «Abrir en pestaña nueva en grupo» (`openInGroup`): entra en el grupo de la página actual; si no tiene, crea uno con las dos, sin preguntar («Grupo», «Grupo 2»… y el primer color libre).
@@ -360,6 +366,7 @@ El trabajo se organizó en fases. Cada una se cerró con:
 | 14. Archivos y memoria | Descargas, subir archivos, video a pantalla completa, menú de imagen, respaldo de favoritos, recuperación de páginas cerradas por memoria | 214 | Hecha |
 | 15. Menú de enlace con grupo | «Abrir en pestaña nueva en grupo» | 215 | Hecha |
 | 16. Tema oscuro | Automático, claro u oscuro; páginas oscurecidas | 217 | Hecha |
+| 17. Arrastrar y soltar | Agrupar, sacar y ordenar pestañas arrastrando; ordenar grupos | 224 | Hecha |
 
 ### Pruebas por fase
 
@@ -489,6 +496,12 @@ El trabajo se organizó en fases. Cada una se cerró con:
 - **Unitarias:** `ThemeContrastTest`: contraste de cada pareja de texto y fondo en los cuatro temas, claro y oscuro; los fondos oscuros lo son de verdad.
 - **Manuales (dispositivo físico, Android 15, 720×1600):** las tres opciones y el interruptor de páginas; cambiar el modo del teléfono con la app abierta (misma página y pestañas); página sin modo oscuro, página con el suyo e imagen con los colores intactos; m.webtoons.com; inicio con fondo, selector, grupo, menús, hoja rápida, Historial, Ajustes y Acerca de; los cuatro temas de color.
 - **Pendiente:** Android 8–11 y ver el arranque (círculo celeste tras la corona).
+
+**Fase 17**
+- **Unitarias:** `TabDropRulesTest`: qué pasa al soltar cada tarjeta en cada sitio, orden nuevo de pestañas y grupos enteros, y «Deshacer» con el grupo eliminado, con cambios entretanto y con el nombre ya ocupado.
+- **Manuales (dispositivo físico, Android 15, 720×1600, tema oscuro):** agrupar arrastrando (crear y cancelar), añadir a un grupo, mover un grupo sobre una pestaña y sobre otro grupo, ordenar dentro de un grupo, sacar una pestaña y la última (cancelar, aceptar y «Deshacer»), desplazamiento automático, «Atrás» a mitad del arrastre, menús con la pulsación larga (también al buscar) y orden conservado tras forzar el cierre.
+- `createGroup` reordena antes de crear el grupo: `commitTabs` quita los grupos vacíos.
+- **Pendiente:** el gesto con el tema claro y con TalkBack.
 
 **Pendiente general:** webtoons reales probados en m.webtoons.com (texto de imágenes traducido).
 

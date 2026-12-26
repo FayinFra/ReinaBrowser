@@ -168,6 +168,10 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
     private val _messages = Channel<UiMessage>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
 
+    /** Se abrió un enlace de otra app: la página tiene que quedar a la vista. */
+    private val _externalOpened = Channel<Unit>(Channel.CONFLATED)
+    val externalOpened = _externalOpened.receiveAsFlow()
+
     private val _loads = Channel<TabLoad>(Channel.BUFFERED)
     val loads = _loads.receiveAsFlow()
 
@@ -211,6 +215,10 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Pestaña cerrada desde el selector (aviso «Deshacer», solo para la última). */
     val tabClosed: SharedFlow<ClosedTab> = _tabClosed.asSharedFlow()
+
+    /** Pestañas añadidas a un grupo o sacadas de él, con su «Deshacer». */
+    private val _tabsMoved = MutableSharedFlow<UiMessage>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    val tabsMoved = _tabsMoved.asSharedFlow()
 
     private var persistJob: Job? = null
 
@@ -436,9 +444,14 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
 
     // ---------- Grupos de pestañas ----------
 
-    /** Crea el grupo [name] con [tabIds] y devuelve su id; null si el nombre no vale o no hay pestañas. */
-    fun createGroup(name: String, color: Int, tabIds: Collection<Long>): Long? {
+    /**
+     * Crea el grupo [name] con [tabIds] y devuelve su id; null si el nombre no vale o no hay
+     * pestañas. El grupo aparece donde estaba [at] (si no se indica, la primera de ellas).
+     */
+    fun createGroup(name: String, color: Int, tabIds: Collection<Long>, at: Long? = null): Long? {
         if (tabIds.none { tab(it) != null } || TabGroupRules.validateName(name, _groups.value) != null) return null
+        // Antes de crear el grupo: al publicar el orden se quitan los grupos vacíos, y aún lo está.
+        if (at != null) reorderTabs(tabIds - at, listOf(at))
         val group = TabGroup(nextGroupId++, TabGroupRules.cleanName(name), color)
         _groups.value = _groups.value + group
         moveTabs(tabIds, group.id)
@@ -454,10 +467,41 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun addToGroup(groupId: Long, tabIds: Collection<Long>) {
-        if (_groups.value.any { it.id == groupId }) moveTabs(tabIds, groupId)
+        val group = _groups.value.firstOrNull { it.id == groupId } ?: return
+        val before = tabLayout()
+        moveTabs(tabIds, groupId)
+        val what = if (tabIds.size == 1) "Pestaña añadida" else "${tabIds.size} pestañas añadidas"
+        offerUndo("$what a «${group.name}»", before)
     }
 
-    fun removeFromGroup(tabIds: Collection<Long>) = moveTabs(tabIds, null)
+    /** Saca la pestaña de su grupo; si era la última, el grupo desaparece. */
+    fun removeFromGroup(tabId: Long) {
+        val group = _groups.value.firstOrNull { it.id == _groupOf.value[tabId] } ?: return
+        val before = tabLayout()
+        moveTabs(listOf(tabId), null)
+        val gone = _groups.value.none { it.id == group.id }
+        offerUndo(if (gone) "Se eliminó el grupo «${group.name}»" else "Pestaña fuera de «${group.name}»", before)
+    }
+
+    /** Las pestañas [moving] (una, o las de un grupo) ocupan el sitio de [target]. */
+    fun reorderTabs(moving: Collection<Long>, target: Collection<Long>) {
+        val byId = _tabs.value.associateBy { it.id }
+        val order = TabDropRules.reorder(_tabs.value.map { it.id }, moving.toList(), target.toList())
+        commitTabs(order.map(byId::getValue), _groupOf.value)
+    }
+
+    private fun tabLayout() = TabLayout(_tabs.value.map { it.id }, _groupOf.value, _groups.value)
+
+    private fun offerUndo(text: String, before: TabLayout) {
+        _tabsMoved.tryEmit(
+            UiMessage(text, "Deshacer") {
+                val result = TabDropRules.restore(before, tabLayout())
+                val byId = _tabs.value.associateBy { it.id }
+                _groups.value = result.groups
+                commitTabs(result.order.map(byId::getValue), result.groupOf)
+            },
+        )
+    }
 
     /** Elimina el grupo; sus pestañas siguen abiertas, sin grupo. */
     fun deleteGroup(id: Long) = moveTabs(_groupOf.value.filterValues { it == id }.keys, null)
@@ -876,6 +920,7 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         // Si la pestaña activa está vacía (inicio sin página), se reutiliza.
         val current = active
         if (current != null && !current.state.value.hasPage) load(current, url) else newTab(url, opener = null)
+        _externalOpened.trySend(Unit)
     }
 
     // ---------- Favoritos ----------

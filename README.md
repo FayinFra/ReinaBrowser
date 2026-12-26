@@ -46,6 +46,7 @@ Funciona sin cuentas ni servidores propios. La traducción usa ML Kit: es gratui
   - selector en dos columnas con miniaturas, buscador y «Deshacer» al cerrar una pestaña;
   - hibernación automática (máximo 6 WebViews vivas);
   - grupos con nombre y color propios (Lectura, Recetas…): cada uno es una tarjeta con mosaico y, al entrar, su color llena la pantalla;
+  - arrastrar y soltar para agrupar pestañas, sacarlas de un grupo y ordenar;
   - tira con las pestañas del grupo en la barra inferior, para cambiar entre ellas sin abrir el selector;
   - restauración al volver a abrir la app.
 - Bloqueo de anuncios con la lista [oisd small](https://oisd.nl/):
@@ -266,6 +267,7 @@ El proyecto se construyó por fases. Cada fase entregó funcionalidad usable, pr
 | 14 | Archivos, video, memoria y respaldo de favoritos | 11 | 214 |
 | 15 | Abrir enlaces en un grupo desde su menú | 1 | 215 |
 | 16 | Tema oscuro | 2 | 217 |
+| 17 | Arrastrar y soltar pestañas y grupos | 7 | 224 |
 
 ### Fase 1 — Núcleo
 

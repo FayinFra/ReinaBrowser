@@ -80,6 +80,8 @@ import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -131,15 +133,15 @@ fun BrowserScreen(vm: BrowserViewModel) {
         }
     }
 
-    // collectLatest: al cerrar varias seguidas, el aviso de la última sustituye al anterior.
+    // collectLatest: al cerrar o mover varias seguidas, el aviso de la última sustituye al anterior.
     LaunchedEffect(Unit) {
-        vm.tabClosed.collectLatest { closed ->
-            val result = snackbar.showSnackbar(
-                message = "Se cerró «${tabTitle(closed.tab.state.value).let { if (it.length > 40) it.take(39).trimEnd() + "…" else it }}»",
-                actionLabel = "Deshacer",
-                duration = SnackbarDuration.Long,
-            )
-            if (result == SnackbarResult.ActionPerformed) vm.reopenTab(closed)
+        val closed = vm.tabClosed.map { closed ->
+            val title = tabTitle(closed.tab.state.value).let { if (it.length > 40) it.take(39).trimEnd() + "…" else it }
+            UiMessage("Se cerró «$title»", "Deshacer") { vm.reopenTab(closed) }
+        }
+        merge(closed, vm.tabsMoved).collectLatest { m ->
+            val result = snackbar.showSnackbar(m.text, m.actionLabel, duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) m.action?.invoke()
         }
     }
 
@@ -148,6 +150,8 @@ fun BrowserScreen(vm: BrowserViewModel) {
     var showTabs by rememberSaveable { mutableStateOf(false) }
     // Grupo en el que se abre el selector (null = pantalla principal).
     var tabsGroup by remember { mutableStateOf<Long?>(null) }
+    // Un enlace de otra app no puede quedar escondido detrás del selector.
+    LaunchedEffect(Unit) { vm.externalOpened.collect { showTabs = false } }
 
     val pool = remember { WebViewPool(context, vm) { linkMenu = it } }
     DisposableEffect(pool) {
@@ -536,7 +540,8 @@ fun BrowserScreen(vm: BrowserViewModel) {
                     create = vm::createGroup,
                     edit = vm::editGroup,
                     add = vm::addToGroup,
-                    remove = { vm.removeFromGroup(listOf(it)) },
+                    remove = vm::removeFromGroup,
+                    reorder = vm::reorderTabs,
                     delete = vm::deleteGroup,
                 ),
                 initialGroup = tabsGroup,

@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -69,20 +71,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -93,20 +104,22 @@ import com.astar.reina.ui.theme.LocalReinaColors
 /** Operaciones sobre los grupos de pestañas que ofrece el selector. */
 class TabGroupActions(
     /** Crea el grupo y devuelve su id (null si el nombre no vale). */
-    val create: (name: String, color: Int, tabIds: Collection<Long>) -> Long?,
+    val create: (name: String, color: Int, tabIds: Collection<Long>, at: Long?) -> Long?,
     /** Cambia nombre y color; false si el nombre no vale. */
     val edit: (groupId: Long, name: String, color: Int) -> Boolean,
     val add: (groupId: Long, tabIds: Collection<Long>) -> Unit,
     val remove: (tabId: Long) -> Unit,
+    /** Las pestañas [moving] ocupan el sitio de [target]. */
+    val reorder: (moving: Collection<Long>, target: Collection<Long>) -> Unit,
     val delete: (groupId: Long) -> Unit,
 )
 
 /** Selección múltiple de pestañas: para un grupo nuevo ([target] null) o para añadir a [target]. */
 private data class TabSelection(val target: Long?, val ids: Set<Long>)
 
-/** Diálogo de grupo abierto: grupo nuevo con [tabIds], o editar [group]. */
+/** Diálogo de grupo abierto: grupo nuevo con [tabIds] (en el sitio de [at]), o editar [group]. */
 private sealed interface GroupNaming {
-    data class New(val tabIds: Set<Long>) : GroupNaming
+    data class New(val tabIds: Set<Long>, val at: Long? = null) : GroupNaming
     data class Edit(val group: TabGroup) : GroupNaming
 }
 
@@ -122,7 +135,8 @@ private fun tabCount(count: Int) = if (count == 1) "1 pestaña" else "$count pes
 /**
  * Selector de pestañas a pantalla completa, siempre en dos columnas. La pantalla principal mezcla
  * pestañas sueltas y grupos (una tarjeta con mosaico por grupo) y tiene buscador; al tocar un grupo
- * se entra en él, con su color de fondo en toda la pantalla.
+ * se entra en él, con su color de fondo en toda la pantalla. Las tarjetas se arrastran con una
+ * pulsación larga ([TabDropRules] decide qué pasa al soltar); sin moverla, abre su menú.
  */
 @Composable
 fun TabSwitcher(
@@ -148,6 +162,11 @@ fun TabSwitcher(
     var naming by remember { mutableStateOf<GroupNaming?>(null) }
     var pickGroupFor by remember { mutableStateOf<Long?>(null) }
     var confirmDelete by remember { mutableStateOf<TabGroup?>(null) }
+    // Última pestaña de un grupo que se va a sacar de él.
+    var confirmTakeOut by remember { mutableStateOf<Long?>(null) }
+    // Tarjeta con el menú abierto.
+    var menuKey by remember { mutableStateOf<String?>(null) }
+    val drag = remember { TabDragState() }
 
     // Un grupo que ya no existe (se eliminó o se cerró su última pestaña) devuelve a la principal.
     val openGroup = groups.firstOrNull { it.id == openGroupId }
@@ -194,6 +213,43 @@ fun TabSwitcher(
         if (index > 0 && grid.layoutInfo.visibleItemsInfo.none { it.index == index }) grid.scrollToItem(index)
     }
 
+    val canDrag = sel == null && !searching
+    drag.headerIsTarget = openGroup != null
+    val openGroupSize = openGroup?.let { shown.size }
+    val dropAction = drag.lifted?.let { TabDropRules.action(it, drag.target, openGroupSize) }
+    fun takeOut(tabId: Long) {
+        val groupId = groupOf[tabId]
+        if (groupOf.count { it.value == groupId } <= 1) confirmTakeOut = tabId else groupActions.remove(tabId)
+    }
+    val onDrop by rememberUpdatedState { dragged: TabItem, target: DropTarget? ->
+        when (val action = TabDropRules.action(dragged, target, openGroupSize)) {
+            is DropAction.NewGroup -> naming = GroupNaming.New(setOf(action.target, action.tabId), at = action.target)
+            is DropAction.AddToGroup -> groupActions.add(action.group.id, listOf(action.tabId))
+            is DropAction.Reorder -> groupActions.reorder(action.moving, action.target)
+            is DropAction.TakeOut -> takeOut(action.tabId)
+            null -> {}
+        }
+    }
+    BackHandler(enabled = drag.lifted != null) { drag.cancel() }
+    // Con la tarjeta cerca del borde de arriba o de abajo, la lista se desplaza sola.
+    val density = LocalDensity.current
+    LaunchedEffect(drag.dragging, grid) {
+        if (!drag.dragging) return@LaunchedEffect
+        val zone = with(density) { 72.dp.toPx() }
+        val speed = with(density) { 700.dp.toPx() }
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val step = drag.edgePull(zone) * speed * ((now - last) / 1e9f).coerceAtMost(0.05f)
+            last = now
+            if (step != 0f && grid.scrollBy(step) != 0f) drag.updateTarget()
+        }
+    }
+    // Pulsación larga: levanta la tarjeta; donde no se arrastra (o con TalkBack), abre su menú.
+    fun hold(item: TabItem) {
+        if (!canDrag || !drag.lift(item)) menuKey = item.key
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -201,7 +257,9 @@ fun TabSwitcher(
             .pointerInput(Unit) {} // los toques en los huecos no llegan a la página de detrás
             .statusBarsPadding()
             .navigationBarsPadding()
-            .imePadding(),
+            .imePadding()
+            .onGloballyPositioned { drag.root = it }
+            .tabDragGestures(drag, onDrop = { item, target -> onDrop(item, target) }, onHold = { menuKey = it.key }),
     ) {
         Column(Modifier.fillMaxSize()) {
             if (sel != null) {
@@ -233,6 +291,13 @@ fun TabSwitcher(
                         },
                     ) { Text(if (sel.target == null) "Siguiente" else "Añadir") }
                 }
+            } else if (openGroup != null && drag.dragging) {
+                TakeOutBar(
+                    over = drag.target == DropTarget.OutOfGroup,
+                    content = content,
+                    background = background,
+                    modifier = Modifier.onGloballyPositioned { drag.header = it },
+                )
             } else {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { if (openGroup != null) openGroupId = null else onDismiss() }) {
@@ -292,50 +357,66 @@ fun TabSwitcher(
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).onGloballyPositioned { drag.grid = it },
                 ) {
-                    items(
-                        shown,
-                        key = { if (it is TabItem.Group) "g${it.group.id}" else "t${(it as TabItem.Single).tabId}" },
-                    ) { item ->
-                        when (item) {
-                            is TabItem.Group -> GroupCard(
-                                group = item.group,
-                                tabs = item.tabIds.mapNotNull(byId::get),
-                                active = activeId != null && activeId in item,
-                                canAdd = item.tabIds.size < tabs.size,
-                                onOpen = { openGroupId = item.group.id },
-                                onAdd = { selection = TabSelection(item.group.id, emptySet()) },
-                                onEdit = { naming = GroupNaming.Edit(item.group) },
-                                onDelete = { confirmDelete = item.group },
-                            )
-                            is TabItem.Single -> byId[item.tabId]?.let { tab ->
-                                val groupId = groupOf[tab.id]
-                                TabCard(
-                                    tab = tab,
-                                    active = tab.id == activeId,
-                                    activeBorder = if (tint != null) content else colors.onAccent,
-                                    ringGap = tint != null,
-                                    // Fuera de su grupo (búsqueda, selección) se indica a cuál pertenece.
-                                    groupLabel = if (openGroup == null || sel != null) groups.firstOrNull { it.id == groupId } else null,
-                                    selected = sel?.let { tab.id in it.ids },
-                                    grouped = groupId != null,
-                                    onClick = {
-                                        if (sel != null) {
-                                            selection = sel.copy(ids = if (tab.id in sel.ids) sel.ids - tab.id else sel.ids + tab.id)
-                                        } else onSelect(tab.id)
-                                    },
-                                    onClose = { onClose(tab.id) },
-                                    onAddToGroup = { pickGroupFor = tab.id },
-                                    onRemoveFromGroup = { groupActions.remove(tab.id) },
+                    items(shown, key = { it.key }) { item ->
+                        DisposableEffect(item.key) { onDispose { drag.forget(item.key) } }
+                        val over = dropAction != null && (drag.target as? DropTarget.Card)?.item?.key == item.key
+                        Box(
+                            Modifier
+                                .animateItem(fadeInSpec = null, fadeOutSpec = null)
+                                .onGloballyPositioned { drag.place(item, it) }
+                                .dropFeedback(
+                                    lifted = drag.dragging && drag.lifted?.key == item.key,
+                                    over = over,
+                                    color = if (tint != null) content else colors.onAccent,
+                                ),
+                        ) {
+                            when (item) {
+                                is TabItem.Group -> GroupCard(
+                                    group = item.group,
+                                    tabs = item.tabIds.mapNotNull(byId::get),
+                                    active = activeId != null && activeId in item,
+                                    canAdd = item.tabIds.size < tabs.size,
+                                    onOpen = { openGroupId = item.group.id },
+                                    onAdd = { selection = TabSelection(item.group.id, emptySet()) },
+                                    onEdit = { naming = GroupNaming.Edit(item.group) },
+                                    onDelete = { confirmDelete = item.group },
+                                    menuOpen = menuKey == item.key,
+                                    onMenu = { menuKey = if (it) item.key else null },
+                                    onHold = { hold(item) },
                                 )
-                            }
+                                is TabItem.Single -> byId[item.tabId]?.let { tab ->
+                                    val groupId = groupOf[tab.id]
+                                    TabCard(
+                                        tab = tab,
+                                        active = tab.id == activeId,
+                                        activeBorder = if (tint != null) content else colors.onAccent,
+                                        ringGap = tint != null,
+                                        // Fuera de su grupo (búsqueda, selección) se indica a cuál pertenece.
+                                        groupLabel = if (openGroup == null || sel != null) groups.firstOrNull { it.id == groupId } else null,
+                                        selected = sel?.let { tab.id in it.ids },
+                                        grouped = groupId != null,
+                                        onClick = {
+                                            if (sel != null) {
+                                                selection = sel.copy(ids = if (tab.id in sel.ids) sel.ids - tab.id else sel.ids + tab.id)
+                                            } else onSelect(tab.id)
+                                        },
+                                        onClose = { onClose(tab.id) },
+                                        onAddToGroup = { pickGroupFor = tab.id },
+                                        onRemoveFromGroup = { takeOut(tab.id) },
+                                        menuOpen = menuKey == item.key,
+                                        onMenu = { menuKey = if (it) item.key else null },
+                                        onHold = { hold(item) },
+                                    )
+                                }
+                        }
                         }
                     }
                 }
             }
         }
-        if (sel == null && !searching) {
+        if (canDrag && !drag.dragging) {
             ExtendedFloatingActionButton(
                 onClick = { onNewTab(openGroup?.id) },
                 icon = { Icon(Icons.Rounded.Add, null) },
@@ -346,6 +427,64 @@ fun TabSwitcher(
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp),
             )
         }
+        val lifted = drag.lifted
+        if (lifted != null && drag.dragging) {
+            DragHint(
+                dropHint(lifted, dropAction, openGroup != null),
+                Modifier.align(Alignment.BottomCenter).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            )
+            // Copia de la tarjeta bajo el dedo: la original puede salir de la lista al desplazarla.
+            val size = with(density) { drag.cardSize.toDpSize() }
+            Box(
+                Modifier
+                    .size(size)
+                    .graphicsLayer {
+                        val at = drag.pointer - drag.grab
+                        translationX = at.x
+                        translationY = at.y
+                        // Más pequeña, para que se vea la tarjeta de destino.
+                        scaleX = 0.7f
+                        scaleY = 0.7f
+                        // Se encoge hacia el dedo, para que no se aleje de él.
+                        transformOrigin = TransformOrigin(drag.grab.x / drag.cardSize.width, drag.grab.y / drag.cardSize.height)
+                        alpha = 0.9f
+                        shadowElevation = 12.dp.toPx()
+                        shape = RoundedCornerShape(16.dp)
+                    }
+                    .clearAndSetSemantics {},
+            ) {
+                when (lifted) {
+                    is TabItem.Group -> GroupCard(
+                        lifted.group, lifted.tabIds.mapNotNull(byId::get), active = false, canAdd = false,
+                        onOpen = {}, onAdd = {}, onEdit = {}, onDelete = {}, menuOpen = false, onMenu = {}, onHold = {},
+                    )
+                    is TabItem.Single -> byId[lifted.tabId]?.let { tab ->
+                        TabCard(
+                            tab, active = false, activeBorder = content, ringGap = false, groupLabel = null, selected = null,
+                            grouped = false, onClick = {}, onClose = {}, onAddToGroup = {}, onRemoveFromGroup = {},
+                            menuOpen = false, onMenu = {}, onHold = {},
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    confirmTakeOut?.let { tabId ->
+        val name = groups.firstOrNull { it.id == groupOf[tabId] }?.name
+        if (name == null) {
+            confirmTakeOut = null
+            return@let
+        }
+        AlertDialog(
+            onDismissRequest = { confirmTakeOut = null },
+            title = { Text("El grupo «$name» se eliminará") },
+            text = { Text("Es su última pestaña y el grupo se queda vacío. La pestaña no se cierra: pasa a la parte sin grupo.") },
+            confirmButton = {
+                TextButton(onClick = { confirmTakeOut = null; groupActions.remove(tabId) }) { Text("Mover y eliminar") }
+            },
+            dismissButton = { TextButton(onClick = { confirmTakeOut = null }) { Text("Cancelar") } },
+        )
     }
 
     if (confirmCloseAll) {
@@ -398,7 +537,7 @@ fun TabSwitcher(
                 groups = groups,
                 except = null,
                 onConfirm = { name, color ->
-                    val id = groupActions.create(name, color, n.tabIds)
+                    val id = groupActions.create(name, color, n.tabIds, n.at)
                     if (id != null) {
                         openGroupId = id
                         query = ""
@@ -446,6 +585,68 @@ private fun SystemBarIcons(dark: Boolean) {
         controller.isAppearanceLightNavigationBars = dark
     }
 }
+
+/** Barra de arriba mientras se arrastra una pestaña de un grupo; mide lo mismo que la normal. */
+@Composable
+private fun TakeOutBar(over: Boolean, content: Color, background: Color, modifier: Modifier) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(shape)
+            .background(if (over) content else Color.Transparent)
+            .border(2.dp, content, shape),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val color = if (over) background else content
+        Icon(Icons.Rounded.FolderOff, null, tint = color, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.size(8.dp))
+        Text("Suelta aquí para sacarla del grupo", style = MaterialTheme.typography.titleSmall, color = color)
+    }
+}
+
+/** Lo que pasará al soltar, en lugar del botón de pestaña nueva. */
+@Composable
+private fun DragHint(text: String, modifier: Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.inverseOnSurface,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.inverseSurface)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+    )
+}
+
+private fun dropHint(dragged: TabItem, action: DropAction?, inGroup: Boolean): String = when (action) {
+    is DropAction.NewGroup -> "Suelta para crear un grupo"
+    is DropAction.AddToGroup -> "Suelta para añadirla a «${action.group.name}»"
+    is DropAction.Reorder -> if (dragged is TabItem.Group) "Suelta para poner el grupo aquí" else "Suelta para ponerla aquí"
+    is DropAction.TakeOut -> if (action.emptiesGroup) "Es la última: el grupo se eliminará" else "Suelta para sacarla del grupo"
+    null -> when {
+        dragged is TabItem.Group -> "Llévalo sobre otra tarjeta para cambiarlo de sitio"
+        inGroup -> "Llévala arriba para sacarla, o sobre otra para ordenar"
+        else -> "Llévala sobre otra pestaña o un grupo"
+    }
+}
+
+/** La tarjeta levantada deja un hueco tenue; la de destino se encoge dentro de un borde. */
+private fun Modifier.dropFeedback(lifted: Boolean, over: Boolean, color: Color): Modifier =
+    this
+        .drawBehind {
+            if (over) drawRoundRect(color, cornerRadius = CornerRadius(20.dp.toPx()), style = Stroke(3.dp.toPx()))
+        }
+        .graphicsLayer {
+            alpha = if (lifted) 0.25f else 1f
+            val scale = if (over) 0.92f else 1f
+            scaleX = scale
+            scaleY = scale
+        }
 
 @Composable
 private fun TabSearchField(query: String, onChange: (String) -> Unit) {
@@ -504,12 +705,14 @@ private fun GroupCard(
     onAdd: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    menuOpen: Boolean,
+    onMenu: (Boolean) -> Unit,
+    onHold: () -> Unit,
 ) {
     val colors = LocalReinaColors.current
     val fill = groupColor(group.color)
     val content = groupContentColor(group.color)
     val shape = RoundedCornerShape(16.dp)
-    var menu by remember { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxWidth()
@@ -519,7 +722,7 @@ private fun GroupCard(
             .combinedClickable(
                 onClickLabel = "Abrir grupo",
                 onLongClickLabel = "Opciones de grupo",
-                onLongClick = { menu = true },
+                onLongClick = onHold,
                 onClick = onOpen,
             ),
     ) {
@@ -540,20 +743,20 @@ private fun GroupCard(
                 modifier = Modifier.semantics { contentDescription = tabCount(tabs.size) },
             )
             Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = { onMenu(true) }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Rounded.MoreVert, "Opciones de «${group.name}»", tint = content, modifier = Modifier.size(18.dp))
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { onMenu(false) }) {
                     DropdownMenuItem(
                         text = { Text("Abrir grupo") },
                         leadingIcon = { Icon(Icons.Rounded.Folder, null) },
-                        onClick = { menu = false; onOpen() },
+                        onClick = { onMenu(false); onOpen() },
                     )
                     GroupMenuItems(
                         canAdd = canAdd,
-                        onAdd = { menu = false; onAdd() },
-                        onEdit = { menu = false; onEdit() },
-                        onDelete = { menu = false; onDelete() },
+                        onAdd = { onMenu(false); onAdd() },
+                        onEdit = { onMenu(false); onEdit() },
+                        onDelete = { onMenu(false); onDelete() },
                     )
                 }
             }
@@ -684,11 +887,13 @@ private fun TabCard(
     onClose: () -> Unit,
     onAddToGroup: () -> Unit,
     onRemoveFromGroup: () -> Unit,
+    menuOpen: Boolean,
+    onMenu: (Boolean) -> Unit,
+    onHold: () -> Unit,
 ) {
     val colors = LocalReinaColors.current
     val state by tab.state.collectAsStateWithLifecycle()
     val favicon by tab.favicon.collectAsStateWithLifecycle()
-    var cardMenu by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(16.dp)
     val onHome = state.onHome
     val title = tabTitle(state)
@@ -709,7 +914,7 @@ private fun TabCard(
                 .combinedClickable(
                     onClickLabel = if (selected != null) "Seleccionar pestaña" else "Abrir pestaña",
                     onLongClickLabel = "Opciones de grupo",
-                    onLongClick = if (selected == null) ({ cardMenu = true }) else null,
+                    onLongClick = if (selected == null) onHold else null,
                     onClick = onClick,
                 ),
         ) {
@@ -773,23 +978,23 @@ private fun TabCard(
                 }
             }
         }
-        DropdownMenu(expanded = cardMenu, onDismissRequest = { cardMenu = false }) {
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { onMenu(false) }) {
             DropdownMenuItem(
                 text = { Text(if (grouped) "Mover a otro grupo…" else "Añadir a grupo…") },
                 leadingIcon = { Icon(Icons.Rounded.Folder, null) },
-                onClick = { cardMenu = false; onAddToGroup() },
+                onClick = { onMenu(false); onAddToGroup() },
             )
             if (grouped) {
                 DropdownMenuItem(
                     text = { Text("Quitar del grupo") },
                     leadingIcon = { Icon(Icons.Rounded.FolderOff, null) },
-                    onClick = { cardMenu = false; onRemoveFromGroup() },
+                    onClick = { onMenu(false); onRemoveFromGroup() },
                 )
             }
             DropdownMenuItem(
                 text = { Text("Cerrar pestaña") },
                 leadingIcon = { Icon(Icons.Rounded.Close, null) },
-                onClick = { cardMenu = false; onClose() },
+                onClick = { onMenu(false); onClose() },
             )
         }
     }

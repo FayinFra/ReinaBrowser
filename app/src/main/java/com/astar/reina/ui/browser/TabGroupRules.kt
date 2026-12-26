@@ -10,6 +10,19 @@ sealed interface TabItem {
     data class Single(val tabId: Long) : TabItem
     data class Group(val group: TabGroup, val tabIds: List<Long>) : TabItem
 
+    /** Identidad de la tarjeta, aunque cambie su contenido. */
+    val key: String
+        get() = when (this) {
+            is Single -> "t$tabId"
+            is Group -> "g${group.id}"
+        }
+
+    val ids: List<Long>
+        get() = when (this) {
+            is Single -> listOf(tabId)
+            is Group -> tabIds
+        }
+
     operator fun contains(tabId: Long): Boolean = when (this) {
         is Single -> this.tabId == tabId
         is Group -> tabId in tabIds
