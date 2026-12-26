@@ -128,4 +128,11 @@ class TabGroupRulesTest {
         val groupOf = mapOf(1L to 10L, 3L to 10L)
         assertEquals(listOf(1L, 3L, 2L, 4L), TabGroupRules.arrange(listOf(1, 2, 3, 4), groupOf))
     }
+
+    @Test fun autoNameTakesTheFirstFreeOne() {
+        fun groups(vararg names: String) = names.mapIndexed { i, n -> TabGroup(i + 1L, n, 0) }
+        assertEquals("Grupo", TabGroupRules.autoName(emptyList()))
+        assertEquals("Grupo 2", TabGroupRules.autoName(groups("Recetas", "GRUPO")))
+        assertEquals("Grupo 2", TabGroupRules.autoName(groups("Grupo", "Grupo 3")))
+    }
 }

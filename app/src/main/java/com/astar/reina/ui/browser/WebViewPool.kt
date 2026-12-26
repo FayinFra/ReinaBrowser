@@ -16,6 +16,8 @@ import android.webkit.WebView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 
 /**
  * WebViews de las pestañas. Vive en la UI (las WebViews tienen el Context de la Activity).
@@ -86,6 +88,22 @@ class WebViewPool(
     fun onActivityResume() = activeId?.let(entries::get)?.webView?.onResume()
 
     fun applyCosmetic(config: AdBlockConfig) = entries.values.forEach { it.cosmetic.apply(config) }
+
+    /**
+     * Oscurecer las páginas sin modo oscuro propio. Solo actúa si el tema de la app es oscuro, que
+     * la WebView toma de `isLightTheme` (values-night); los sitios que sí lo tienen usan el suyo.
+     */
+    var darkenPages: Boolean = true
+        set(value) {
+            field = value
+            entries.values.forEach { applyDarkening(it.webView) }
+        }
+
+    private fun applyDarkening(webView: WebView) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, darkenPages)
+        }
+    }
 
     /** Destruye las WebViews de pestañas que ya no existen. */
     fun retain(tabIds: Set<Long>) {
@@ -193,6 +211,7 @@ class WebViewPool(
         }
         return createBrowserWebView(context, events) { vm.interceptRequest(id, it) }.also { wv ->
             created = wv
+            applyDarkening(wv)
             wv.setOnLongClickListener { longPress(wv) }
             wv.setOnScrollChangeListener { _, _, y, _, oldY ->
                 if (y != oldY && activeId == id) {

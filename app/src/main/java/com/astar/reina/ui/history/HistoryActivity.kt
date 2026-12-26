@@ -108,8 +108,8 @@ class HistoryActivity : ComponentActivity() {
         setContent {
             val vm: HistoryViewModel = viewModel(factory = viewModelFactory { initializer { HistoryViewModel(container) } })
             val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = null)
-            val theme = settings?.theme ?: return@setContent
-            ReinaTheme(theme) { HistoryScreen(vm, onClose = ::finish) }
+            val s = settings ?: return@setContent
+            ReinaTheme(s.theme, s.darkMode) { HistoryScreen(vm, onClose = ::finish) }
         }
     }
 }

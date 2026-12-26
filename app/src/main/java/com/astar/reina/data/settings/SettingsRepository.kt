@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.astar.reina.domain.model.AppSettings
+import com.astar.reina.domain.model.DarkMode
 import com.astar.reina.domain.model.HomeBackgroundRotation
 import com.astar.reina.domain.model.MascotLevel
 import com.astar.reina.domain.model.ProviderId
@@ -25,6 +26,8 @@ class SettingsRepository(context: Context) {
     val settings: Flow<AppSettings> = store.data.map { prefs ->
         AppSettings(
             theme = prefs[THEME].toEnum(ThemeId.CIELO),
+            darkMode = prefs[DARK_MODE].toEnum(DarkMode.SYSTEM),
+            darkenPages = prefs[DARKEN_PAGES] ?: true,
             searchEngine = prefs[SEARCH_ENGINE].toEnum(SearchEngine.GOOGLE),
             autoTranslate = prefs[AUTO_TRANSLATE] ?: true,
             translateImages = prefs[TRANSLATE_IMAGES] ?: true,
@@ -43,6 +46,8 @@ class SettingsRepository(context: Context) {
     }
 
     suspend fun setTheme(theme: ThemeId) = set(THEME, theme.name)
+    suspend fun setDarkMode(mode: DarkMode) = set(DARK_MODE, mode.name)
+    suspend fun setDarkenPages(enabled: Boolean) = set(DARKEN_PAGES, enabled)
     suspend fun setSearchEngine(engine: SearchEngine) = set(SEARCH_ENGINE, engine.name)
     suspend fun setAutoTranslate(enabled: Boolean) = set(AUTO_TRANSLATE, enabled)
     suspend fun setTranslateImages(enabled: Boolean) = set(TRANSLATE_IMAGES, enabled)
@@ -74,6 +79,8 @@ class SettingsRepository(context: Context) {
 
     private companion object {
         val THEME = stringPreferencesKey("theme")
+        val DARK_MODE = stringPreferencesKey("dark_mode")
+        val DARKEN_PAGES = booleanPreferencesKey("darken_pages")
         val SEARCH_ENGINE = stringPreferencesKey("search_engine")
         val AUTO_TRANSLATE = booleanPreferencesKey("auto_translate")
         val TRANSLATE_IMAGES = booleanPreferencesKey("translate_images")

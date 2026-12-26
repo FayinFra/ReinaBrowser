@@ -8,7 +8,10 @@ import kotlin.math.pow
  * en la JVM): paleta pastel, conversión HSV y hexadecimal, y contraste del texto.
  */
 object GroupColors {
-    /** Pastel del tema (teselas de favoritos) más un rosa. */
+    /** Colores por fila en el diálogo; el último hueco es el del personalizado. */
+    const val COLUMNS = 7
+
+    /** Una fila pastel, una viva y una fuerte (con texto blanco), con el mismo tono por columna. */
     val PALETTE: List<Int> = listOf(
         0xFFDCEBF9, // cielo
         0xFFF7E8B5, // amarillo
@@ -16,6 +19,20 @@ object GroupColors {
         0xFFE6E0F7, // lavanda
         0xFFF9DCD0, // durazno
         0xFFF7D6E6, // rosa
+        0xFFE1E2E8, // gris
+        0xFF7DB8F0, // azul
+        0xFFF5C542, // ámbar
+        0xFF6CCB8F, // verde
+        0xFFB39DF0, // lila
+        0xFFF59A5B, // naranja
+        0xFFF286B5, // rosa vivo
+        0xFF5CC8C8, // turquesa
+        0xFF1F63B5, // azul fuerte
+        0xFF8A5A00, // ocre
+        0xFF1F7A4D, // verde bosque
+        0xFF6B3FA8, // morado
+        0xFFB8321F, // rojo
+        0xFFB0306E, // frambuesa
     ).map { it.toInt() }
 
     /** Tinta oscura de la app, para texto sobre fondos claros. */

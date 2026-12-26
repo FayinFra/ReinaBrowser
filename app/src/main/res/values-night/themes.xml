@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- isLightTheme=false (heredado): la WebView avisa a las páginas de que el tema es oscuro. -->
+    <style name="Theme.Reina" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/splash_background</item>
+    </style>
+
+    <!-- La corona es azul oscuro: en modo oscuro va sobre un círculo celeste. -->
+    <style name="Theme.Reina.Starting" parent="Theme.SplashScreen.IconBackground">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenIconBackgroundColor">@color/ic_launcher_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.Reina</item>
+    </style>
+</resources>

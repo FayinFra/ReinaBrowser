@@ -153,7 +153,7 @@ private fun Header(theme: ThemeId, onThemeChange: (ThemeId) -> Unit) {
     val colors = LocalReinaColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(36.dp).clip(CircleShape).background(colors.accent),
+            Modifier.size(36.dp).clip(CircleShape).background(colors.swatch),
             contentAlignment = Alignment.Center,
         ) {
             Image(painterResource(R.drawable.ic_crown), contentDescription = null, modifier = Modifier.size(22.dp))

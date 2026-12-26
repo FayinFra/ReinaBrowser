@@ -67,8 +67,8 @@ class AboutActivity : ComponentActivity() {
         val container = (application as ReinaApp).container
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = null)
-            val theme = settings?.theme ?: return@setContent
-            ReinaTheme(theme) { AboutScreen(onClose = ::finish) }
+            val s = settings ?: return@setContent
+            ReinaTheme(s.theme, s.darkMode) { AboutScreen(onClose = ::finish) }
         }
     }
 }
@@ -125,7 +125,7 @@ private fun AboutScreen(onClose: () -> Unit) {
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.size(132.dp).clip(CircleShape).background(colors.accent), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(132.dp).clip(CircleShape).background(colors.swatch), contentAlignment = Alignment.Center) {
                 Image(painterResource(R.drawable.ic_crown_large), contentDescription = null, modifier = Modifier.size(84.dp))
             }
             Spacer(Modifier.height(18.dp))

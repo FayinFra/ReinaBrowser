@@ -41,9 +41,9 @@ fun HomeWallpaper(store: HomeBackgroundStore, name: String, modifier: Modifier =
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    0f to colors.background.copy(alpha = VEIL_TOP),
-                    0.35f to colors.background.copy(alpha = VEIL_MIDDLE),
-                    1f to colors.background.copy(alpha = VEIL_BOTTOM),
+                    *(if (colors.isDark) DARK_VEIL else LIGHT_VEIL)
+                        .map { (stop, alpha) -> stop to colors.background.copy(alpha = alpha) }
+                        .toTypedArray(),
                 )
             )
         )
@@ -51,6 +51,8 @@ fun HomeWallpaper(store: HomeBackgroundStore, name: String, modifier: Modifier =
 }
 
 private const val FADE_MS = 250
-private const val VEIL_TOP = 0.70f
-private const val VEIL_MIDDLE = 0.25f
-private const val VEIL_BOTTOM = 0.45f
+/** Altura (0 = arriba) y opacidad del velo. */
+private val LIGHT_VEIL = listOf(0f to 0.70f, 0.35f to 0.25f, 1f to 0.45f)
+
+/** Casi todos los fondos son claros: con texto claro encima, el velo oscuro tiene que tapar más. */
+private val DARK_VEIL = listOf(0f to 0.82f, 0.30f to 0.76f, 0.55f to 0.45f, 1f to 0.50f)

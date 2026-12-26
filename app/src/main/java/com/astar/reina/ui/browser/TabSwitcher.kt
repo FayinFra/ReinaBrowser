@@ -67,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -168,7 +169,7 @@ fun TabSwitcher(
     val background = tint?.let { groupColor(it.color) } ?: colors.background
     val content = tint?.let { groupContentColor(it.color) } ?: colors.ink
     val secondary = if (tint != null) content.copy(alpha = 0.8f) else colors.muted
-    SystemBarIcons(dark = tint == null || GroupColors.contentFor(tint.color) == GroupColors.DARK_CONTENT)
+    SystemBarIcons(dark = if (tint == null) !colors.isDark else GroupColors.contentFor(tint.color) == GroupColors.DARK_CONTENT)
 
     BackHandler(enabled = sel != null || openGroup != null || query.isNotEmpty()) {
         when {
@@ -422,21 +423,21 @@ fun TabSwitcher(
 
 /**
  * Iconos de las barras del sistema oscuros o claros según el fondo, y sin el velo que Android pone
- * tras los botones, para que el color llegue hasta abajo. Al salir quedan como estaban.
+ * tras los botones, para que el color llegue hasta abajo.
  */
 @Composable
 private fun SystemBarIcons(dark: Boolean) {
     val view = LocalView.current
     val window = LocalActivity.current?.window ?: return
+    // Al salir, los del tema (que puede haber cambiado entretanto).
+    val darkTheme by rememberUpdatedState(LocalReinaColors.current.isDark)
     val controller = remember(window, view) { WindowCompat.getInsetsController(window, view) }
     DisposableEffect(controller) {
-        val status = controller.isAppearanceLightStatusBars
-        val navigation = controller.isAppearanceLightNavigationBars
         val contrast = Build.VERSION.SDK_INT >= 29 && window.isNavigationBarContrastEnforced
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         onDispose {
-            controller.isAppearanceLightStatusBars = status
-            controller.isAppearanceLightNavigationBars = navigation
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
             if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = contrast
         }
     }
@@ -815,11 +816,12 @@ fun LinkMenu(
     )
 }
 
-class LinkActions(val onOpenInNewTab: () -> Unit, val onCopy: () -> Unit, val onShare: () -> Unit)
+class LinkActions(val onOpenInNewTab: () -> Unit, val onOpenInGroup: () -> Unit, val onCopy: () -> Unit, val onShare: () -> Unit)
 
 @Composable
 internal fun LinkMenuItems(actions: LinkActions, onDismiss: () -> Unit) {
-    LinkMenuItem(Icons.Rounded.Tab, "Abrir en pestaña nueva") { actions.onOpenInNewTab(); onDismiss() }
+    LinkMenuItem(Icons.Rounded.Tab, "Abrir en una pestaña nueva") { actions.onOpenInNewTab(); onDismiss() }
+    LinkMenuItem(Icons.Rounded.Folder, "Abrir en pestaña nueva en grupo") { actions.onOpenInGroup(); onDismiss() }
     LinkMenuItem(Icons.Rounded.ContentCopy, "Copiar enlace") { actions.onCopy(); onDismiss() }
     LinkMenuItem(Icons.Rounded.Share, "Compartir enlace") { actions.onShare(); onDismiss() }
 }

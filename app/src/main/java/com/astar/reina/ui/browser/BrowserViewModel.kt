@@ -713,6 +713,20 @@ class BrowserViewModel(private val container: AppContainer) : ViewModel() {
         notice("Pestaña nueva abierta", "Ver") { selectTab(tab.id) }
     }
 
+    /**
+     * «Abrir en pestaña nueva en grupo»: entra en el grupo de la página actual; si no tiene, se crea
+     * uno con las dos (nombre y color libres, que se cambian con «Editar grupo»).
+     */
+    fun openInGroup(url: String) {
+        val current = active ?: return
+        val group = _groupOf.value[current.id]
+            ?: createGroup(TabGroupRules.autoName(_groups.value), GroupColors.firstFree(_groups.value.map { it.color }), listOf(current.id))
+            ?: return
+        val tab = newTab(url, background = true, opener = current.id, group = group)
+        val name = _groups.value.firstOrNull { it.id == group }?.name.orEmpty()
+        notice("Pestaña nueva en «$name»", "Ver") { selectTab(tab.id) }
+    }
+
     // ---------- Archivos ----------
 
     /** Descargas, guardar y compartir imágenes. */

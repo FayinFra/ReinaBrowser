@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
                 pendingIntent = null
             }
             val settings by model.settings.collectAsStateWithLifecycle()
-            ReinaTheme(theme = settings.theme) {
+            ReinaTheme(settings.theme, settings.darkMode) {
                 BrowserScreen(model)
             }
         }

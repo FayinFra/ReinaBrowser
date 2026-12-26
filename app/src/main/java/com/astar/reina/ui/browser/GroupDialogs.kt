@@ -1,5 +1,8 @@
 package com.astar.reina.ui.browser
 
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -98,7 +101,8 @@ fun GroupDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            // Con el teclado abierto puede no caber entero en pantallas bajas.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = field,
                     onValueChange = { field = it },
@@ -139,28 +143,36 @@ fun GroupDialog(
     }
 }
 
-/** Los seis pastel y, al final, el color personalizado (arcoíris, o el elegido si no es de la paleta). */
+/** La paleta en filas y, al final, el color personalizado (arcoíris, o el elegido si no es de la paleta). */
 @Composable
 private fun ColorChoices(selected: Int, onSelect: (Int) -> Unit, onCustom: () -> Unit) {
     val custom = selected !in GroupColors.PALETTE
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        GroupColors.PALETTE.forEach { c ->
-            Swatch(
-                brush = Brush.linearGradient(listOf(groupColor(c), groupColor(c))),
-                selected = c == selected,
-                checkTint = groupContentColor(c),
-                description = "Color ${GroupColors.toHex(c)}",
-                onClick = { onSelect(c) },
-            )
+    val choices: List<Int?> = GroupColors.PALETTE + null // null = personalizado
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.chunked(GroupColors.COLUMNS).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                row.forEach { c ->
+                    if (c != null) {
+                        Swatch(
+                            brush = SolidColor(groupColor(c)),
+                            selected = c == selected,
+                            checkTint = groupContentColor(c),
+                            description = "Color ${GroupColors.toHex(c)}",
+                            onClick = { onSelect(c) },
+                        )
+                    } else {
+                        Swatch(
+                            brush = if (custom) SolidColor(groupColor(selected)) else RAINBOW,
+                            selected = custom,
+                            checkTint = groupContentColor(selected),
+                            description = "Color personalizado",
+                            onClick = onCustom,
+                            icon = if (custom) null else Icons.Rounded.Colorize,
+                        )
+                    }
+                }
+            }
         }
-        Swatch(
-            brush = if (custom) Brush.linearGradient(listOf(groupColor(selected), groupColor(selected))) else RAINBOW,
-            selected = custom,
-            checkTint = groupContentColor(selected),
-            description = "Color personalizado",
-            onClick = onCustom,
-            icon = if (custom) null else Icons.Rounded.Colorize,
-        )
     }
 }
 

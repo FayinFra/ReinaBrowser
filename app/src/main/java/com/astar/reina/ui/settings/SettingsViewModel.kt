@@ -11,6 +11,7 @@ import com.astar.reina.domain.QuotaStatus
 import com.astar.reina.domain.model.AppSettings
 import com.astar.reina.domain.model.CloudError
 import com.astar.reina.domain.model.CloudException
+import com.astar.reina.domain.model.DarkMode
 import com.astar.reina.domain.model.HomeBackgroundRotation
 import com.astar.reina.domain.model.MascotLevel
 import com.astar.reina.domain.model.ProviderId
@@ -65,6 +66,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         ProviderId.MLKIT -> false
     }
 
+    fun setDarkMode(v: DarkMode) = viewModelScope.launch { container.settings.setDarkMode(v) }
+    fun setDarkenPages(v: Boolean) = viewModelScope.launch { container.settings.setDarkenPages(v) }
     fun setSearchEngine(e: SearchEngine) = viewModelScope.launch { container.settings.setSearchEngine(e) }
     fun setAutoTranslate(v: Boolean) = viewModelScope.launch { container.settings.setAutoTranslate(v) }
     fun setTranslateImages(v: Boolean) = viewModelScope.launch { container.settings.setTranslateImages(v) }

@@ -87,8 +87,8 @@ class ImageTranslateActivity : ComponentActivity() {
                 factory = viewModelFactory { initializer { ImageTranslateViewModel(container, applicationContext, source, key) } }
             )
             val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = null)
-            val theme = settings?.theme ?: return@setContent
-            ReinaTheme(theme) { ImageScreen(vm, onClose = ::finish) }
+            val s = settings ?: return@setContent
+            ReinaTheme(s.theme, s.darkMode) { ImageScreen(vm, onClose = ::finish) }
         }
     }
 

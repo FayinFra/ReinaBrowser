@@ -56,6 +56,8 @@ Funciona sin cuentas ni servidores propios. La traducción usa ML Kit: es gratui
 - Favoritos (con respaldo en un archivo) e historial de traducciones manuales.
 - Descargas, subida de archivos y video a pantalla completa.
 - Guardar o compartir imágenes, también ya traducidas, con una pulsación larga.
+- Tema claro u oscuro, automático según el teléfono o fijo, que también oscurece las páginas.
+- Abrir un enlace en una pestaña nueva dentro de un grupo, desde su menú.
 - Pantalla de inicio con fondos ilustrados que cambian cada día (o cada hora, o cada vez que se abre).
 
 **Mascota**
@@ -262,6 +264,8 @@ El proyecto se construyó por fases. Cada fase entregó funcionalidad usable, pr
 | 12 | Tira de pestañas del grupo | 4 | 196 |
 | 13 | Globos cortados entre dos imágenes | 7 | 203 |
 | 14 | Archivos, video, memoria y respaldo de favoritos | 11 | 214 |
+| 15 | Abrir enlaces en un grupo desde su menú | 1 | 215 |
+| 16 | Tema oscuro | 2 | 217 |
 
 ### Fase 1 — Núcleo
 
@@ -400,7 +404,7 @@ Incluye:
 
 Incluye:
 - grupos con el nombre que elija el usuario; cada pestaña está en un grupo como máximo;
-- color por grupo: 6 pastel predefinidos o uno personalizado (selector de tono, saturación y brillo, o hexadecimal); el texto del chip se adapta al contraste;
+- color por grupo: 20 predefinidos (pastel, vivos y fuertes) o uno personalizado (selector de tono, saturación y brillo, o hexadecimal); el texto del chip se adapta al contraste;
 - chips en el selector para filtrar (sustituidos en la fase 11 por tarjetas de grupo);
 - crear un grupo eligiendo varias pestañas, añadir más, quitar una, renombrar y eliminar el grupo (sus pestañas no se cierran: pasan a «Sin grupo»);
 - un grupo que se queda sin pestañas desaparece solo;
@@ -536,6 +540,18 @@ Descargas, subida de archivos, video a pantalla completa, menú de imagen, respa
 
 **Pruebas en el dispositivo:** todas las funciones con una página de prueba, incluida una que agota la memoria de verdad.
 
+### Fase 15 — Abrir en grupo desde el menú de enlace
+
+**Pruebas unitarias:** nombre automático del grupo.
+
+**Pruebas manuales (dispositivo físico):** grupo nuevo desde una página suelta y pestaña añadida al grupo existente.
+
+### Fase 16 — Tema oscuro
+
+**Pruebas unitarias:** contraste de 4,5 o más en los cuatro temas, claros y oscuros.
+
+**Pruebas manuales (dispositivo físico):** las tres opciones, cambio automático sin perder pestañas, páginas con y sin modo oscuro propio, imágenes sin alterar y todas las pantallas.
+
 ### Pendiente de validar
 
 - Sitios con anuncios agresivos. En webtoons reales (m.webtoons.com) el texto de las imágenes se traduce.
@@ -557,6 +573,7 @@ Descargas, subida de archivos, video a pantalla completa, menú de imagen, respa
 
 - **Tipografía:** las fuentes muy estilizadas y el texto curvo o vertical se reconocen mal. No hay OCR para japonés ni chino.
 - **Fondos:** el relleno plano puede notarse sobre fondos complejos.
+- **Tema oscuro:** alguna página puede verse rara al oscurecerse (se apaga en Ajustes); en Android 8–11 el arranque y las páginas siguen el modo del teléfono, no el ajuste de Reina.
 - **Formatos de imagen omitidos:**
   - GIF, WebP y APNG animados;
   - imágenes de fondo CSS y `<canvas>`;

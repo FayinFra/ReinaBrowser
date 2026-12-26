@@ -34,6 +34,7 @@ data class GroupAssignment(val order: List<Long>, val groupOf: Map<Long, Long>)
  */
 object TabGroupRules {
     const val MAX_NAME_LENGTH = 30
+    private const val AUTO_NAME = "Grupo"
 
     fun cleanName(raw: String): String = raw.trim().replace(Regex("\\s+"), " ")
 
@@ -47,6 +48,12 @@ object TabGroupRules {
             else -> null
         }
     }
+
+    /** Nombre para un grupo creado sin preguntar: «Grupo», «Grupo 2», «Grupo 3»… el primero libre. */
+    fun autoName(groups: List<TabGroup>): String =
+        generateSequence(1) { it + 1 }
+            .map { if (it == 1) AUTO_NAME else "$AUTO_NAME $it" }
+            .first { validateName(it, groups) == null }
 
     /**
      * Junta las pestañas de cada grupo donde aparece su primera pestaña, sin cambiar el orden

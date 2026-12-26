@@ -66,6 +66,7 @@ import com.astar.reina.data.settings.Secret
 import com.astar.reina.domain.QuotaPeriod
 import com.astar.reina.domain.QuotaStatus
 import com.astar.reina.domain.model.AppSettings
+import com.astar.reina.domain.model.DarkMode
 import com.astar.reina.domain.model.HomeBackgroundRotation
 import com.astar.reina.domain.model.MascotLevel
 import com.astar.reina.domain.model.ProviderId
@@ -87,7 +88,7 @@ class SettingsActivity : ComponentActivity() {
             val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(container) } })
             val settings by vm.settings.collectAsStateWithLifecycle()
             val s = settings ?: return@setContent
-            ReinaTheme(s.theme) { SettingsScreen(vm, s, onClose = ::finish) }
+            ReinaTheme(s.theme, s.darkMode) { SettingsScreen(vm, s, onClose = ::finish) }
         }
     }
 }
@@ -129,6 +130,21 @@ private fun SettingsScreen(vm: SettingsViewModel, s: AppSettings, onClose: () ->
                     "La barra se esconde al bajar por la página y vuelve al subir.",
                     s.autoHideToolbar,
                     vm::setAutoHideToolbar,
+                )
+            }
+
+            Section("Apariencia") {
+                Text("Tema", style = MaterialTheme.typography.bodyLarge, color = colors.ink)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DarkMode.entries.forEach { m ->
+                        FilterChip(selected = m == s.darkMode, onClick = { vm.setDarkMode(m) }, label = { Text(m.label) })
+                    }
+                }
+                SwitchRow(
+                    "Oscurecer también las páginas",
+                    "Con el tema oscuro, oscurece los sitios que no tienen modo oscuro propio. Apágalo si alguno se ve raro.",
+                    s.darkenPages,
+                    vm::setDarkenPages,
                 )
             }
 
@@ -314,7 +330,7 @@ private fun AboutRow() {
         androidx.compose.foundation.Image(
             androidx.compose.ui.res.painterResource(com.astar.reina.R.drawable.ic_crown),
             contentDescription = null,
-            modifier = Modifier.size(28.dp),
+            modifier = if (colors.isDark) Modifier.size(32.dp).background(colors.swatch, CircleShape).padding(5.dp) else Modifier.size(28.dp),
         )
         Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {

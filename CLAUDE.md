@@ -237,7 +237,7 @@ Reglas:
 - **Deshacer:** cerrar una pestaña desde el selector o la tira avisa «Se cerró… · Deshacer» (solo la última). Vuelve a su posición y a su grupo, aunque este hubiera desaparecido, con el historial de su WebView. Cerrar con «Atrás» o «Cerrar todas» no lo ofrece.
 - **Grupos** (`TabGroupRules`, lógica pura):
   - nombre libre del usuario (sin vacíos ni duplicados, máximo 30 caracteres); una pestaña está en un grupo como máximo;
-  - color por grupo (`GroupColors`, lógica pura): 6 pastel predefinidos (los del tema más un rosa; por defecto el primero libre) o uno personalizado con un selector propio en `Canvas` (saturación/brillo, tono y hexadecimal); el texto sobre el color se elige por contraste WCAG; se edita con «Editar grupo»;
+  - color por grupo (`GroupColors`, lógica pura): 20 predefinidos en tres filas (pastel, vivos y fuertes, con el mismo tono por columna; por defecto el primero libre, empezando por los pastel) o uno personalizado con un selector propio en `Canvas` (saturación/brillo, tono y hexadecimal); el texto sobre el color se elige por contraste WCAG; se edita con «Editar grupo»;
   - las pestañas de un grupo se mantienen contiguas en el orden global;
   - eliminar un grupo no cierra sus pestañas: pasan a «Sin grupo»; un grupo sin pestañas desaparece solo;
   - un enlace abierto en pestaña nueva hereda el grupo de su origen; «Nueva pestaña» desde dentro de un grupo entra en él, al final si la pestaña activa es de fuera (`TabGroupRules.insertionIndex`); el «+» de la barra y los enlaces de otras apps no tienen grupo;
@@ -247,7 +247,8 @@ Reglas:
   - el contador abre el selector, con «Cerrar todas» en su menú.
 - Enlaces de otras apps: abren una pestaña nueva, o usan la activa si está vacía.
 - `target=_blank` y `window.open`: abren una pestaña nueva solo tras un toque y si `NavigationGuard` lo permite; si no, aviso «Ventana emergente bloqueada · Abrir».
-- Pulsación larga en un enlace: abrir en una pestaña nueva en segundo plano (aviso «Ver»), copiar o compartir.
+- Pulsación larga en un enlace: abrir en una pestaña nueva en segundo plano (aviso «Ver»), abrirla en grupo, copiar o compartir.
+  - «Abrir en pestaña nueva en grupo» (`openInGroup`): entra en el grupo de la página actual; si no tiene, crea uno con las dos, sin preguntar («Grupo», «Grupo 2»… y el primer color libre).
 - «Atrás» sin historial en una pestaña abierta por otra la cierra y vuelve a la de origen.
 
 ### Archivos, video y memoria
@@ -279,9 +280,17 @@ Reglas:
   - Se elige al aparecer el inicio.
 - `HomeWallpaper` va detrás de todo, también de la barra inferior. Con fondo:
   - la WebView de la pestaña se oculta (`INVISIBLE`) para que no asome;
-  - un velo del color del tema (más denso arriba y abajo) hace legible el texto;
+  - un velo del color del tema (más denso arriba y abajo, y bastante más en oscuro: los fondos son claros) hace legible el texto;
   - el texto pequeño sobre el dibujo (ayuda, «Añadir», nombres de favoritos) lleva una pastilla (`legibleOnWallpaper`).
 - `tools/home_backgrounds.py` convierte diseños a WebP vertical (máx. 1080 × 2400, recorte centrado); por defecto los deja en la carpeta personal.
+
+### Tema oscuro
+- Ajustes › Apariencia: «Como el teléfono» (por defecto), «Claro» u «Oscuro» (`DarkMode`). Es independiente de los cuatro temas de color; cada uno tiene su paleta oscura en `Theme.kt`.
+- `ReinaTheme` decide claro u oscuro y ajusta los iconos de las barras del sistema. Usar siempre los colores del tema con su papel: `ink` y `muted` para texto, `accent` con `onAccent`, `onPrimary` sobre `onAccent`, `swatch` (siempre claro) detrás de la corona. `ThemeContrastTest` exige 4,5 en todas las parejas.
+- `applyNightMode` pasa el ajuste a Android 12+ (`setApplicationNightMode`), y con él cambian `values-night` (arranque y ventanas) y el `isLightTheme` que la WebView comunica a las páginas. En Android 8–11 el arranque y las páginas siguen al teléfono.
+- `MainActivity` declara `uiMode` en `configChanges`: cambiar de tema no recrea las WebViews.
+- **Páginas:** las que tienen modo oscuro propio usan el suyo; las demás se oscurecen con `setAlgorithmicDarkeningAllowed` («Oscurecer también las páginas», activado por defecto). Las imágenes no se invierten.
+- Los colores de los grupos no cambian con el tema.
 
 ### Mascota
 - Una osita sobre la barra inferior, dentro del área de la página (`MascotOverlay` en `BrowserScreen`). No flota sobre otras apps: eso pediría `SYSTEM_ALERT_WINDOW`.
@@ -349,6 +358,8 @@ El trabajo se organizó en fases. Cada una se cerró con:
 | 12. Tira del grupo | Pestañas del grupo en la barra inferior, cerrar sin salir del grupo, iconos de sitios guardados | 196 | Hecha |
 | 13. Globos cortados | Texto repartido entre dos imágenes apiladas (webtoons) | 203 | Hecha |
 | 14. Archivos y memoria | Descargas, subir archivos, video a pantalla completa, menú de imagen, respaldo de favoritos, recuperación de páginas cerradas por memoria | 214 | Hecha |
+| 15. Menú de enlace con grupo | «Abrir en pestaña nueva en grupo» | 215 | Hecha |
+| 16. Tema oscuro | Automático, claro u oscuro; páginas oscurecidas | 217 | Hecha |
 
 ### Pruebas por fase
 
@@ -469,6 +480,15 @@ El trabajo se organizó en fases. Cada una se cerró con:
 - **Actualización 1.2 → 1.3 con el APK final:** se conservan favoritos con icono, tema, pestañas, historial y modelos; las lecturas guardadas desaparecen.
 - **Pendiente:** girar el video, y guardar en Android 8 y 9 (sin prioridad: los teléfonos en uso tienen Android 15).
 - La pulsación larga nativa va antes que la de la página: si la WebView la consume, no llega `contextmenu` (por eso las imágenes devuelven `false`).
+
+**Fase 15**
+- **Unitarias:** `TabGroupRulesTest` (ampliación): nombre automático libre, sin distinguir mayúsculas.
+- **Manuales (dispositivo físico, Android 15, 720×1600):** crear el grupo desde una página suelta, segunda pestaña en el mismo grupo y grupo nuevo desde otra página suelta.
+
+**Fase 16**
+- **Unitarias:** `ThemeContrastTest`: contraste de cada pareja de texto y fondo en los cuatro temas, claro y oscuro; los fondos oscuros lo son de verdad.
+- **Manuales (dispositivo físico, Android 15, 720×1600):** las tres opciones y el interruptor de páginas; cambiar el modo del teléfono con la app abierta (misma página y pestañas); página sin modo oscuro, página con el suyo e imagen con los colores intactos; m.webtoons.com; inicio con fondo, selector, grupo, menús, hoja rápida, Historial, Ajustes y Acerca de; los cuatro temas de color.
+- **Pendiente:** Android 8–11 y ver el arranque (círculo celeste tras la corona).
 
 **Pendiente general:** webtoons reales probados en m.webtoons.com (texto de imágenes traducido).
 

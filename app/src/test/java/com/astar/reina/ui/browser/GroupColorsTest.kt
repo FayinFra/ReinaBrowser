@@ -2,22 +2,27 @@ package com.astar.reina.ui.browser
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GroupColorsTest {
     private val palette = GroupColors.PALETTE
 
-    @Test fun paletteHasSixDistinctPastels() {
-        assertEquals(6, palette.toSet().size)
-        // Pastel: claros, así que llevan la tinta oscura.
-        palette.forEach { assertEquals(GroupColors.DARK_CONTENT, GroupColors.contentFor(it)) }
+    @Test fun paletteFillsItsRowsWithDistinctReadableColors() {
+        assertEquals(palette.size, palette.toSet().size)
+        // Filas completas contando el hueco del personalizado.
+        assertEquals(0, (palette.size + 1) % GroupColors.COLUMNS)
+        val (pastel, vivid, strong) = palette.chunked(GroupColors.COLUMNS)
+        (pastel + vivid).forEach { assertEquals(GroupColors.DARK_CONTENT, GroupColors.contentFor(it)) }
+        strong.forEach { assertEquals(GroupColors.LIGHT_CONTENT, GroupColors.contentFor(it)) }
+        palette.forEach { assertTrue(GroupColors.toHex(it), GroupColors.contrast(it, GroupColors.contentFor(it)) >= 5.0) }
     }
 
     @Test fun firstFreeSkipsUsedColorsAndCyclesWhenFull() {
         assertEquals(palette[0], GroupColors.firstFree(emptyList()))
         assertEquals(palette[2], GroupColors.firstFree(listOf(palette[0], palette[1])))
         assertEquals(palette[1], GroupColors.firstFree(palette + 0xFF123456.toInt()))
-        assertEquals(palette[0], GroupColors.forIndex(6))
+        assertEquals(palette[0], GroupColors.forIndex(palette.size))
     }
 
     @Test fun hexRoundTrip() {

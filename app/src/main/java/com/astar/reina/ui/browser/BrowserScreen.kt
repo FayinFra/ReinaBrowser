@@ -233,6 +233,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
     LaunchedEffect(pageFullHeight, barHeight) { autoHide.onPageResized(SystemClock.uptimeMillis()) }
     LaunchedEffect(tabs) { pool.retain(tabs.map { it.id }.toSet()) }
     LaunchedEffect(adBlock) { pool.applyCosmetic(adBlock) }
+    LaunchedEffect(settings.darkenPages) { pool.darkenPages = settings.darkenPages }
     LaunchedEffect(Unit) { vm.loads.collect { load -> pool.load(load.tabId, load.url) } }
 
     val tab = activeTab
@@ -547,6 +548,7 @@ fun BrowserScreen(vm: BrowserViewModel) {
 
     fun linkActions(url: String) = LinkActions(
         onOpenInNewTab = { vm.openInBackground(url) },
+        onOpenInGroup = { vm.openInGroup(url) },
         onCopy = {
             val clipboard = context.getSystemService(ClipboardManager::class.java)
             clipboard?.setPrimaryClip(ClipData.newPlainText("Enlace", url))

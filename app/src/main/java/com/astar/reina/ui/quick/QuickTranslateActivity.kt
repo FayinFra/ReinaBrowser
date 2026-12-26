@@ -91,8 +91,8 @@ class QuickTranslateActivity : ComponentActivity() {
             val vm: QuickTranslateViewModel =
                 viewModel(factory = viewModelFactory { initializer { QuickTranslateViewModel(container, text) } })
             val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = null)
-            val theme = settings?.theme ?: return@setContent
-            ReinaTheme(theme) {
+            val s = settings ?: return@setContent
+            ReinaTheme(s.theme, s.darkMode, systemBars = false) {
                 QuickSheet(
                     vm = vm,
                     canReplace = canReplace,

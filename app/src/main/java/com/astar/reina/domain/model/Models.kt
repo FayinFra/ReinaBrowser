@@ -68,6 +68,9 @@ enum class SearchEngine(val label: String, val queryTemplate: String) {
 
 enum class ThemeId(val label: String) { CIELO("Cielo"), MENTA("Menta"), LAVANDA("Lavanda"), DURAZNO("Durazno") }
 
+/** Tema claro u oscuro; [SYSTEM] sigue al del teléfono. */
+enum class DarkMode(val label: String) { SYSTEM("Como el teléfono"), LIGHT("Claro"), DARK("Oscuro") }
+
 /** Cuánto se mueve y hace travesuras la mascota; [OFF] la quita de la pantalla. */
 enum class MascotLevel(val label: String, val description: String) {
     OFF("Desactivada", "No aparece."),
@@ -86,6 +89,9 @@ enum class HomeBackgroundRotation(val label: String) {
 
 data class AppSettings(
     val theme: ThemeId = ThemeId.CIELO,
+    val darkMode: DarkMode = DarkMode.SYSTEM,
+    /** Con el tema oscuro, oscurecer las páginas que no tienen modo oscuro propio. */
+    val darkenPages: Boolean = true,
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,
     val autoTranslate: Boolean = true,
     val translateImages: Boolean = true,
