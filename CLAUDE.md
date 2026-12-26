@@ -507,3 +507,4 @@ El trabajo se organizó en fases. Cada una se cerró con:
   | 1.1 | 2 | Bloqueo de anuncios y pestañas |
   | 1.2 | 3 | Grupos de pestañas, corrección de lenguas hermanas y mascota |
   | 1.3 | 4 | Fases 9–14: selector de pestañas y tira del grupo, fondos del inicio, barra que se oculta, globos cortados, descargas, archivos, video, menú de imagen, respaldo de favoritos; sin «Continuar leyendo» |
+  | 1.4 | 5 | Fases 15 y 16: «Abrir en pestaña nueva en grupo», tema oscuro y más colores para los grupos |
